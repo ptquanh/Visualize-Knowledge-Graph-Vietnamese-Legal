@@ -1,8 +1,16 @@
-# Only the three runtime files are needed by the source API image.
+# Explicit allowlist: personal configuration, tunnel tokens and repository history
+# never enter the Docker build context.
 **
 !Dockerfile
 !server/
 !server/node.mjs
 !server/source-api.mjs
+!server/site-handler.mjs
 !dist/
-!dist/vbpl.js
+!dist/**
+# Defense in depth if local credentials are accidentally placed below dist/.
+**/.env
+**/.env.*
+**/secrets/**
+**/*.key
+**/*.pem

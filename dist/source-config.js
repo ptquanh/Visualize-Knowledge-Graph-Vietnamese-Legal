@@ -1,7 +1,9 @@
-/* Public configuration only. Deploy server/ then set its HTTPS /api/source URL.
- * An empty apiUrl keeps the GitHub Pages build usable with exact captured sources.
+/* Pages stays independent of the PC. Set fullAppUrl only after the Docker domain exists.
+ * Docker serves its own runtime configuration at this path without editing this file.
  * No credentials or API secrets belong in this browser-delivered file. */
 globalThis.LEGAL_SOURCE_CONFIG = Object.freeze({
+  deploymentMode: 'pages',
   apiUrl: '',
-  snapshotsIndexUrl: 'source-snapshots/index.json'
+  snapshotsIndexUrl: 'source-snapshots/index.json',
+  fullAppUrl: ''
 });

@@ -9,16 +9,18 @@
   <link rel="stylesheet" href="styles.css?v=c74e2d6db85e">
   <link rel="stylesheet" href="tree-ui.css?v=ce380d3a0b3d">
   <link rel="stylesheet" href="lab.css?v=4df18c3670c9">
+  <link rel="stylesheet" href="deployment.css?v=de2fd4f619af">
   <script src="data.js?v=61e5c62454d3" defer></script>
   <script src="kg-model.js?v=1812f2949499" defer></script>
-  <script src="source-config.js?v=b1c2b1ab384c" defer></script>
+  <script src="source-config.js?v=cf75d639ff07" defer></script>
+  <script src="deployment.js?v=5f52063839ac" defer></script>
   <script src="vbpl.js?v=34f3302e19fc" defer></script>
   <script src="source-client.js?v=a47f411965b2" defer></script>
   <script src="ingest.js?v=f29103d59779" defer></script>
   <script src="graph.js?v=1dfe71d3a5ce" defer></script>
   <script src="tree.js?v=6dba64ef805d" defer></script>
   <script src="app.js?v=a3468c97f646" defer></script>
-  <script src="lab.js?v=d9b4a3ee2469" defer></script>
+  <script src="lab.js?v=0adb64090b92" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#graph-canvas">Đến đồ thị</a>
@@ -39,6 +41,15 @@
       <input id="import-file" type="file" accept="application/json,.json" hidden>
     </div>
   </header>
+  <section id="deployment-bar" class="deployment-bar" aria-label="Phiên bản ứng dụng" data-deployment="pages">
+    <div class="deployment-summary"><strong id="deployment-label">Bản xem nhanh</strong><span id="deployment-description">Khám phá bộ dữ liệu đã công bố; nhập và xuất JSON trong trình duyệt.</span></div>
+    <div class="deployment-actions">
+      <span id="deployment-status" role="status" aria-live="polite" hidden></span>
+      <button id="deployment-check" type="button" hidden>Kiểm tra kết nối</button>
+      <a id="deployment-link" hidden></a>
+    </div>
+    <p id="deployment-offline-note" class="deployment-offline-note" hidden>Graph đang mở vẫn được giữ; bạn có thể Xuất JSON hoặc mở bản xem nhanh. Chỉ bản nguồn đã lưu sẵn mới có thể dùng lại.</p>
+  </section>
   <div class="filterbar">
     <div class="filter-group">
       <button id="layout-toggle" class="layout-toggle" type="button" aria-pressed="false" aria-controls="graph-canvas tree-canvas" aria-label="Chuyển sang dạng cây phân cấp"><svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="M10 6v4M4 14v-4h12v4"/><rect x="7" y="1" width="6" height="5" rx="1"/><rect x="1" y="14" width="6" height="5" rx="1"/><rect x="13" y="14" width="6" height="5" rx="1"/></svg><span id="layout-toggle-label">Dạng cây</span></button>

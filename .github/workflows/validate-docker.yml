@@ -1,0 +1,68 @@
+name: Validate Docker deployment
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      COMPOSE_PROJECT_NAME: legal-kg-ci
+      PUBLIC_ORIGIN: https://kg.example.org
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Validate server behavior
+        run: |
+          node tests/validate-selfhost.mjs
+          node tests/validate-source-api.mjs
+
+      - name: Validate Compose configurations
+        run: |
+          docker compose config --quiet
+          mkdir -p secrets
+          printf 'ci-placeholder-not-a-token\n' > secrets/cloudflared-token.txt
+          docker compose -f compose.yaml -f compose.tunnel.yaml config --quiet
+          docker compose -f compose.yaml -f compose.tunnel.yaml pull tunnel
+          docker compose -f compose.yaml -f compose.tunnel.yaml run --rm --no-deps tunnel --version
+
+      - name: Build and start the full app
+        run: docker compose up -d --build --wait --wait-timeout 60 app
+
+      - name: Check the full image
+        run: node scripts/check-deployment.mjs http://127.0.0.1:8080 full
+
+      - name: Build and check the API-only image
+        run: |
+          docker build --target api -t legal-kg-api:ci .
+          docker run -d --name legal-kg-api-ci --read-only --cap-drop ALL --security-opt no-new-privileges --env PUBLIC_ORIGIN --publish 127.0.0.1:8081:8787 legal-kg-api:ci
+          node scripts/check-deployment.mjs http://127.0.0.1:8081 api
+
+      - name: Show container logs on failure
+        if: failure()
+        run: |
+          docker compose logs --no-color app
+          docker logs legal-kg-api-ci 2>/dev/null || true
+
+      - name: Clean up
+        if: always()
+        run: |
+          docker compose -f compose.yaml -f compose.tunnel.yaml down --remove-orphans
+          docker rm -f legal-kg-api-ci 2>/dev/null || true
+          rm -f secrets/cloudflared-token.txt

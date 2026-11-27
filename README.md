@@ -1,12 +1,35 @@
 # Pháp luật Graph — KG Lab
 
-Không gian lab bằng HTML/JavaScript tĩnh để khám phá văn bản pháp luật bằng graph và cây, phân tích nguồn mới, xem trước cấu trúc và chuẩn bị dữ liệu cho knowledge graph. Giao diện có nút tròn, cạnh cong, bố cục lực, kéo thả và thu phóng; phần dữ liệu giữ riêng văn bản, thành phần, phiên bản nội dung và bằng chứng nguồn. Không cần framework hoặc cơ sở dữ liệu để chạy.
+Không gian lab bằng HTML/JavaScript để khám phá văn bản pháp luật bằng graph và cây, phân tích nguồn mới, xem trước cấu trúc và chuẩn bị dữ liệu cho knowledge graph. Giao diện có nút tròn, cạnh cong, bố cục lực, kéo thả và thu phóng; phần dữ liệu giữ riêng văn bản, thành phần, phiên bản nội dung và bằng chứng nguồn. Không cần framework hoặc cơ sở dữ liệu để chạy.
 
 **Schema có thể mở rộng cho nhiều loại văn bản; bộ nguồn đi kèm hiện chỉ có ba văn bản với các thành phần được chọn.** Chế độ **Mô hình KG** giải thích thiết kế khái niệm, còn chế độ **Dữ liệu đã nạp** hiển thị các bản ghi thực sự có trong trình duyệt. Chi tiết mô hình nằm tại [docs/schema.md](docs/schema.md).
 
-## GitHub Pages
+## Hai bản triển khai
 
-Địa chỉ sau khi triển khai thành công: [https://ptquanh.github.io/Visulize-Knowledge-Graph-Vietnamese-Legal/](https://ptquanh.github.io/Visulize-Knowledge-Graph-Vietnamese-Legal/).
+**GitHub Pages là bản xem nhanh độc lập; Docker trên PC cá nhân là bản đầy đủ gồm giao diện và API đọc nguồn.** Hai bản dùng chung mã graph, parser và schema dữ liệu. PC tắt thì Pages tiếp tục phục vụ dữ liệu đã công bố, còn domain Docker cần PC, Docker và kết nối mạng hoạt động.
+
+| Bản | Dùng khi | Dữ liệu và kết nối |
+| --- | --- | --- |
+| [GitHub Pages](https://ptquanh.github.io/Visualize-Knowledge-Graph-Vietnamese-Legal/) | Xem nhanh, giới thiệu cấu trúc KG và mở dataset minh họa | Static hosting; `apiUrl` mặc định để trống, có các nguồn đã lưu |
+| Docker trên PC | Thử lấy URL mới, phân tích và làm việc với graph | Giao diện cùng API `/api/source`; domain riêng qua Cloudflare Tunnel |
+
+Dữ liệu người dùng nhập vẫn lưu trong trình duyệt và trao đổi bằng JSON. Bản Docker hiện chưa có database dùng chung hoặc đồng bộ dữ liệu tự động với Pages.
+
+### Chạy Docker nhanh
+
+Từ thư mục gốc repository, tạo `.env` từ `.env.example` một lần. PowerShell dùng `Copy-Item .env.example .env`; Linux/macOS dùng `cp .env.example .env`.
+
+```bash
+docker compose up -d --build
+```
+
+Mở [http://localhost:8080/](http://localhost:8080/). API đọc nguồn đã được cấu hình cùng website; không phải sửa cấu hình Pages để chạy local.
+
+**Hướng dẫn domain, token tunnel, vận hành PC và sao lưu: [docs/self-hosting.md](docs/self-hosting.md).** Bản có domain dùng thêm `compose.tunnel.yaml`; token được người quản trị lưu tại PC, không nằm trong repository.
+
+## GitHub Pages — bản xem nhanh
+
+Địa chỉ sau khi triển khai thành công: [https://ptquanh.github.io/Visualize-Knowledge-Graph-Vietnamese-Legal/](https://ptquanh.github.io/Visualize-Knowledge-Graph-Vietnamese-Legal/).
 
 Thiết lập một lần tại **Settings → Pages → Build and deployment → Source → GitHub Actions**. Sau đó mở **Actions → Deploy to GitHub Pages → Run workflow**, chọn nhánh `main` để triển khai ngay.
 
@@ -14,7 +37,7 @@ Workflow [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.y
 
 Tham khảo: [quy trình GitHub Pages tùy chỉnh](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) và [cấu hình nguồn xuất bản](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
 
-## Chạy tại máy
+## Chạy bản tĩnh tại máy
 
 Phục vụ thư mục `dist` bằng một static server để dùng lab, các URL nguồn và PDF đã lưu trong cùng môi trường HTTP. Có thể mở `dist/index.html` trực tiếp để xem bộ nguồn đi kèm vì `data.js` nạp dữ liệu cùng trang; để thử phân tích nguồn và lưu dữ liệu ổn định, nên dùng static server hoặc GitHub Pages.
 
@@ -63,9 +86,9 @@ Với URL VBPL mới dạng `/van-ban/chi-tiet/...--UUID`, ứng dụng ưu tiê
 
 VBPL mới nhúng toàn văn trong dữ liệu React Flight của trang. `dist/vbpl.js` đọc chuỗi JSON và tham chiếu nội dung một cách thụ động, kiểm tra UUID và giữ metadata riêng; không thực thi script. Việc HTML có script `_fec_sbu` chưa đủ để kết luận nó là trang chặn: nếu có hồ sơ và toàn văn phù hợp, bộ đọc sử dụng phần nội dung đó. Trang chặn thực sự, phản hồi 403 và nội dung không đúng văn bản vẫn bị từ chối.
 
-**Để dán URL mới và tải ngay:** triển khai [dịch vụ nguồn trong `server/`](server/README.md) trên máy chủ Node hoặc Cloudflare Workers, cho phép origin `https://ptquanh.github.io`, rồi đặt URL HTTPS `/api/source` vào `apiUrl` của `dist/source-config.js`. Giao diện tiếp tục chạy trên GitHub Pages. API tải HTML công khai bằng yêu cầu thông thường, kiểm tra văn bản và trả HTML kèm checksum/thời điểm thu thập; bộ phân tích tại trình duyệt tạo bản xem trước. API không tự giải CAPTCHA hoặc vượt trang từ chối. Các URL VBPL cũ theo `ItemID`, PDF và website khác vẫn dùng luồng đọc hiện có.
+**Để dán URL mới và tải qua API của lab:** dùng [bản Docker trên PC](docs/self-hosting.md). Node phục vụ giao diện và cấu hình runtime trỏ tới `/api/source` cùng website. API tải HTML công khai bằng yêu cầu thông thường, kiểm tra văn bản và trả HTML kèm checksum/thời điểm thu thập; bộ phân tích tại trình duyệt tạo bản xem trước. API không tự giải CAPTCHA hoặc vượt trang từ chối. Các URL VBPL cũ theo `ItemID`, PDF và website khác vẫn dùng luồng đọc hiện có.
 
-**Demo trên Railway:** repo có `Dockerfile` ở gốc và endpoint `/healthz`. Chọn repo/nhánh `main` trên Railway, giữ Root Directory `/`, cấu hình healthcheck `/healthz`, deploy rồi tạo domain HTTPS. Xem [hướng dẫn Railway và lưu ý gói Free](server/README.md#triển-khai-railway-cho-demo). Domain API thật cần được điền vào frontend sau khi service đã chạy; cấu hình hiện tại chưa trỏ tới một backend Railway.
+GitHub Pages giữ `apiUrl: ''` để tiếp tục là bản xem nhanh độc lập. Nếu sau này cần một frontend gọi API riêng, [server/README.md](server/README.md) có hợp đồng HTTP, CORS và các lựa chọn API-only bằng Node, Railway hoặc Cloudflare Workers. Các host này là tùy chọn; repo chưa có backend công khai được cấu hình sẵn.
 
 Khi chưa có API hoặc bản nguồn khớp URL, ứng dụng thử đọc URL trực tiếp. **Cho phép gửi URL công khai này tới Jina Reader mặc định tắt.** Nếu trình duyệt không đọc được toàn văn hoặc cần trích xuất PDF, người dùng có thể chủ động bật lựa chọn này; URL sẽ được gửi đến [Jina Reader](https://jina.ai/reader/), một dịch vụ bên thứ ba. Việc cho phép Reader không tự gửi nội dung dán hoặc tệp tải lên tới dịch vụ đó.
 
@@ -143,7 +166,9 @@ Những nhóm điều hướng do giao diện tạo được đánh dấu `virtu
 
 **Thêm vào graph** hợp nhất bản phân tích đã kiểm tra cấu trúc vào bộ dữ liệu lab hiện tại. **Nhập JSON** nạp một bộ dữ liệu đầy đủ cùng schema; **Xuất JSON** lấy toàn bộ bản ghi, metadata, nguồn và căn cứ, kể cả nội dung đang bị ẩn bởi bộ lọc hoặc giới hạn hiển thị. Có thể khôi phục bộ nguồn ban đầu trong mục **Nguồn**.
 
-Dữ liệu và chỉnh sửa lưu bằng `localStorage` của trình duyệt hiện tại khi bộ nhớ cho phép; xuất JSON để lưu hoặc chuyển sang trình duyệt khác. Dữ liệu trên máy bạn không tự đồng bộ sang máy khác, không ghi ngược vào repository và không tạo một kho dữ liệu lab dùng chung. GitHub Pages chỉ phục vụ ứng dụng tĩnh.
+Dữ liệu và chỉnh sửa lưu bằng `localStorage` của trình duyệt hiện tại khi bộ nhớ cho phép; xuất JSON để lưu hoặc chuyển sang trình duyệt khác. Dữ liệu trên máy bạn không tự đồng bộ sang máy khác, không ghi ngược vào repository và không tạo một kho dữ liệu lab dùng chung. GitHub Pages chỉ phục vụ ứng dụng tĩnh; API Docker hiện chưa lưu graph vào volume/database.
+
+`localhost`, domain Docker và GitHub Pages là các origin khác nhau nên không tự chia sẻ `localStorage`. Trước khi đổi địa chỉ, xuất JSON ở bản cũ rồi nhập ở bản mới. Việc công bố một dataset lên Pages là bước riêng qua repository sau khi kiểm tra, không diễn ra tự động sau mỗi lần đọc URL.
 
 ## Cấu trúc mã
 
@@ -153,13 +178,16 @@ Dữ liệu và chỉnh sửa lưu bằng `localStorage` của trình duyệt hi
 - `dist/vbpl.js`: giải mã hồ sơ và toàn văn VBPL mới đã nhúng trong HTML.
 - `dist/source-client.js`, `dist/source-config.js`: kết nối API nguồn của lab hoặc bản HTML đã thu thập, xác minh SHA-256 và danh tính nguồn.
 - `dist/source-snapshots/`: HTML nguồn thực trong JSON, URL, thời điểm thu thập và checksum; không chứa graph phân tích sẵn.
-- `server/`: API nguồn có thể triển khai với Node hoặc Cloudflare Workers; không chạy bên trong GitHub Pages.
+- `server/node.mjs`, `server/site-handler.mjs`: Node phục vụ giao diện + API khi bật `SERVE_UI=1`, hoặc chỉ phục vụ API.
+- `server/source-api.mjs`, `server/worker.mjs`: handler nguồn dùng chung và bản Cloudflare Worker; không chạy bên trong GitHub Pages.
+- `Dockerfile`, `compose.yaml`, `compose.tunnel.yaml`, `.env.example`: đóng gói ứng dụng trên PC và kết nối domain qua Cloudflare Tunnel; target Docker `api` dành cho nhu cầu chỉ chạy API.
 - `dist/lab.js`, `dist/lab.css`: hộp thoại phân tích nguồn, bản xem trước, bước thêm vào graph và giao diện lab.
 - `dist/graph.js`: renderer SVG, mô phỏng lực, kéo thả, pan/zoom và chọn nút.
 - `dist/tree.js`, `dist/tree-ui.css`: renderer cây phân cấp, thẻ bo góc, bố cục từ trên xuống và mở/thu nhánh.
 - `dist/data.json`, `dist/data.js`: bộ nguồn đi kèm ở dạng JSON và script; không phải tệp được ghi đè khi người dùng nhập dữ liệu trong trình duyệt.
 - `dist/source-files/`: hai PDF chính thức của bộ nguồn đã lưu.
 - `docs/schema.md`: đặc tả mô hình, quy tắc thời gian, metadata, định danh và API.
+- `docs/self-hosting.md`: triển khai PC, domain riêng, bật/tắt ứng dụng, sao lưu và ranh giới giữa Pages/Docker.
 - `tools/build_dataset.py`: chuyển dữ liệu nghiên cứu sang schema của MVP.
 - `tests/validate-*.mjs`: kiểm tra bộ nguồn, mô hình, ứng dụng, cây, metadata renderer, bộ phân tích và luồng nhập vào lab.
 - `.github/workflows/deploy-pages.yml`: cổng kiểm tra và triển khai GitHub Pages.

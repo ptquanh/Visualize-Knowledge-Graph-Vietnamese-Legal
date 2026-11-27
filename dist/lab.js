@@ -195,7 +195,7 @@
     actions.push(action('Dán nội dung', () => {setTab('text', true); if (!ui.pasteUrl.value && source.url) ui.pasteUrl.value = source.url;}, 'lab-link-button'));
     actions.push(action('Tải tệp TXT / HTML / MD', () => setTab('file', true), 'lab-link-button'));
     if (source.type==='url' && window.LegalVBPLSource?.parseUrl(source.url) && !window.LEGAL_SOURCE_CONFIG?.apiUrl) {
-      actions.push(sourceLink('Cách kết nối dịch vụ đọc URL cho lab ↗','https://github.com/ptquanh/Visulize-Knowledge-Graph-Vietnamese-Legal/tree/main/server'));
+      actions.push(sourceLink('Cách kết nối dịch vụ đọc URL cho lab ↗','https://github.com/ptquanh/Visualize-Knowledge-Graph-Vietnamese-Legal/tree/main/server'));
     }
     setNotice(str(error?.message || 'Không đọc được nguồn này. Hãy thử lại hoặc dùng nội dung văn bản đã trích xuất.') + ' Nội dung nhập của bạn vẫn được giữ.', 'error', actions);
   }

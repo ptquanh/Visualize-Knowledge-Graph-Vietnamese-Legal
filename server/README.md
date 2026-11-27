@@ -1,8 +1,32 @@
-# Source API cho VBPL
+# Máy chủ ứng dụng và Source API cho VBPL
 
-API nhỏ này đọc **trang chi tiết VBPL công khai**, xác nhận toàn văn thuộc đúng UUID rồi trả HTML và checksum cho giao diện KG. Nó dùng cùng `dist/vbpl.js` với ứng dụng. Các lệnh triển khai bên dưới là hướng dẫn; repository không có sẵn một API công khai đã được triển khai.
+Node có thể phục vụ **giao diện và API cùng website** cho bản Docker đầy đủ, hoặc chạy riêng API đọc nguồn. API đọc **trang chi tiết VBPL công khai**, xác nhận toàn văn thuộc đúng UUID rồi trả HTML và checksum cho giao diện KG; bộ giải mã `dist/vbpl.js` dùng chung giữa các bản.
 
-GitHub Pages tiếp tục phục vụ `dist/`. API cần chạy trên một máy chủ Node.js hoặc một Worker riêng; thư mục `server/` không thể chạy như backend bên trong GitHub Pages.
+**Cách triển khai chính hiện tại: PC cá nhân + Docker + Cloudflare Tunnel.** Xem [hướng dẫn đầy đủ](../docs/self-hosting.md). GitHub Pages tiếp tục phục vụ `dist/` như bản xem nhanh độc lập. Các tệp cấu hình không tự tạo domain hoặc tunnel; cần khởi động và kiểm tra trên PC của người quản trị.
+
+## Bản đầy đủ bằng Docker
+
+Từ thư mục gốc, tạo `.env` từ `.env.example`, sau đó:
+
+```bash
+docker compose up -d --build
+```
+
+Mở `http://localhost:8080/`. Dockerfile mặc định build bản `full`, đặt `SERVE_UI=1`, lắng nghe `0.0.0.0` trong container và đọc `PORT`. Compose công bố cổng trên loopback của PC, dùng healthcheck `/healthz` và chính sách `unless-stopped`.
+
+| Đường dẫn trong bản đầy đủ | Vai trò |
+| --- | --- |
+| `/` | Giao diện graph/cây và lab |
+| `/source-config.js` | Cấu hình runtime công khai: API `/api/source` cùng origin, đường dẫn nguồn đã lưu và liên kết Pages |
+| `/api/source?url=…` | Lấy một nguồn VBPL được hỗ trợ |
+| `/healthz` | Kiểm tra tiến trình sẵn sàng, không tải VBPL |
+| Các tệp công khai trong `dist/` | JavaScript, CSS, dữ liệu và các nguồn đã công bố |
+
+Node chỉ phục vụ các tệp giao diện trong `dist/`; cấu hình môi trường và tệp token tunnel không thuộc thư mục công khai. Cấu hình runtime không chứa bí mật. Khi truy cập domain riêng, đặt `PUBLIC_ORIGIN` thành HTTPS origin chính xác trong `.env`. Ứng dụng vẫn gọi API tương đối cùng website; không cần sửa `dist/source-config.js` của Pages.
+
+`compose.tunnel.yaml` bổ sung connector Cloudflare với token từ Docker secret. Route domain tới `http://app:8787`, là tên service và cổng trên mạng Compose. Quy trình tạo tunnel, lưu token tại PC và các lệnh bật/tắt nằm trong [docs/self-hosting.md](../docs/self-hosting.md#3-gắn-domain-riêng-bằng-cloudflare-tunnel).
+
+Ứng dụng hiện **chưa lưu graph vào volume/database**, chưa chia sẻ chỉnh sửa giữa các thành viên. `localStorage` và JSON import/export tiếp tục là cơ chế lưu/trao đổi dữ liệu. Chạy Docker không tự tạo bản sao lưu dữ liệu trình duyệt.
 
 ## Hợp đồng HTTP
 
@@ -31,13 +55,37 @@ Lỗi có HTTP status khác 2xx và dạng `{code, message, error: {code, messag
 
 ## Chạy bằng Node.js
 
-Yêu cầu Node.js 24. Mã production chỉ dùng API chuẩn và module `node:http`, không có package runtime cần cài.
+Yêu cầu Node.js 24. Mã production dùng API chuẩn và các module Node tích hợp, không có package runtime cần cài. Mặc định chạy **API-only**:
 
 ```bash
 node server/node.mjs
 ```
 
-Mặc định API lắng nghe ở `http://127.0.0.1:8787/api/source`. Có thể thay `PORT`, `HOST` và `ALLOWED_ORIGINS` qua biến môi trường. `HOST` mặc định chỉ là loopback. Khi triển khai lên một máy chủ có reverse proxy, cấu hình HTTPS tại proxy và cấu hình địa chỉ lắng nghe phù hợp với hạ tầng.
+Mặc định API lắng nghe ở `http://127.0.0.1:8787/api/source`. Để chạy cả giao diện trên cổng local đã được cấu hình origin, với shell POSIX:
+
+```bash
+SERVE_UI=1 PORT=8080 node server/node.mjs
+```
+
+Với PowerShell:
+
+```powershell
+$env:SERVE_UI='1'
+$env:PORT='8080'
+node server/node.mjs
+```
+
+Các biến cấu hình:
+
+| Biến | Mục đích |
+| --- | --- |
+| `SERVE_UI` | `1` phục vụ giao diện + API; `0` hoặc không đặt chỉ phục vụ API |
+| `HOST` | Địa chỉ lắng nghe; mặc định `127.0.0.1`, Docker dùng `0.0.0.0` |
+| `PORT` | Cổng Node; mặc định `8787` |
+| `PUBLIC_ORIGIN` | Origin của domain đầy đủ, được thêm vào danh sách CORS; HTTPS, không có đường dẫn hoặc `/` cuối. HTTP chỉ dành cho loopback local |
+| `ALLOWED_ORIGINS` | Danh sách origin được phép đọc API, phân cách bằng dấu phẩy; thay thế danh sách mặc định trước khi thêm `PUBLIC_ORIGIN` |
+
+`APP_PORT` là cổng phía PC của Compose, không phải cổng nội bộ Node. `PUBLIC_ORIGIN` cấu hình quyền truy cập trình duyệt; nó không tạo bản ghi DNS, chứng chỉ hoặc tunnel.
 
 Ví dụ thay danh sách origin cho phép:
 
@@ -45,17 +93,28 @@ Ví dụ thay danh sách origin cho phép:
 ALLOWED_ORIGINS='https://ptquanh.github.io,http://localhost:8080' node server/node.mjs
 ```
 
-Giá trị này **thay thế** danh sách mặc định. Mỗi mục là origin chính xác, không có đường dẫn, không dùng `*`. Mặc định cho phép `https://ptquanh.github.io` và localhost/127.0.0.1 ở cổng 8080, 4173. CORS là cơ chế cho trình duyệt đọc phản hồi; đây là một endpoint nguồn công khai, không phải cơ chế đăng nhập.
+`ALLOWED_ORIGINS` **thay thế** danh sách mặc định, sau đó Node thêm `PUBLIC_ORIGIN` nếu được đặt hợp lệ. Mỗi mục là origin chính xác, không có đường dẫn, không dùng `*`. Handler mặc định cho phép `https://ptquanh.github.io` và localhost/127.0.0.1 ở cổng 8080, 4173; Compose có thể cấu hình riêng theo cổng local. CORS là cơ chế cho trình duyệt đọc phản hồi; đây là một endpoint nguồn công khai, không phải cơ chế đăng nhập.
+
+### Image chỉ chạy API
+
+Dockerfile giữ target `api` để sử dụng API riêng:
+
+```bash
+docker build --target api -t legal-kg-api .
+docker run --rm -p 127.0.0.1:8787:8787 legal-kg-api
+```
+
+Target mặc định `full` cũng có thể chạy API-only bằng biến runtime `SERVE_UI=0`. Các lựa chọn hosting API riêng bên dưới vẫn dùng hợp đồng HTTP trên; chúng không bắt buộc đối với cấu hình PC + Tunnel.
 
 ## Triển khai Railway cho demo
 
-Repository có `Dockerfile` ở gốc để Railway tự nhận diện. Image chỉ chứa Node.js 24 và ba tệp runtime của API, không cài package npm và không chạy database. `HOST=0.0.0.0` và `ALLOWED_ORIGINS=https://ptquanh.github.io` đã có trong image; ứng dụng đọc `PORT` do Railway cấp.
+Đây là lựa chọn **API riêng**, giữ để dùng khi cần. Railway tự nhận `Dockerfile` ở gốc. Dockerfile mặc định hiện chứa cả giao diện; đặt `SERVE_UI=0` trong Variables nếu chỉ muốn chạy API. Ứng dụng đọc `PORT` do Railway cấp và dùng `HOST=0.0.0.0` trong image. Nếu tự build một image API để triển khai, dùng target `api` như ví dụ trên.
 
-1. Trên Railway, tạo project/service từ GitHub và chọn repository `ptquanh/Visulize-Knowledge-Graph-Vietnamese-Legal`, nhánh `main`.
+1. Trên Railway, tạo project/service từ GitHub và chọn repository `ptquanh/Visualize-Knowledge-Graph-Vietnamese-Legal`, nhánh `main`.
 2. Giữ **Root Directory là gốc repo (`/`)**, không đổi thành `/server`: API còn cần `dist/vbpl.js` ở ngoài thư mục `server`. Railway tự dùng `Dockerfile`; không cần Build Command hoặc Start Command riêng.
-3. Trong phần Deploy của service, đặt **Healthcheck Path = `/healthz`**. Endpoint này trả `{"status":"ok","service":"legal-kg-source-api"}` khi tiến trình sẵn sàng, không tải VBPL và không xác nhận VBPL đang truy cập được.
+3. Trong Variables, đặt `SERVE_UI=0` và `ALLOWED_ORIGINS` thành origin của frontend sẽ sử dụng API. Trong phần Deploy, đặt **Healthcheck Path = `/healthz`**. Endpoint này trả `{"status":"ok","service":"legal-kg-source-api"}` khi tiến trình sẵn sàng, không tải VBPL và không xác nhận VBPL đang truy cập được.
 4. Deploy và dùng **Generate Domain** trong Public Networking để lấy domain HTTPS `*.up.railway.app` do Railway cấp. Để Railway định tuyến tới cổng `PORT` của service.
-5. Mở `/healthz` trên domain vừa tạo. Sau đó đặt URL `https://<domain-thật>/api/source` vào `apiUrl` trong `dist/source-config.js` và cập nhật Pages. Kiểm tra một URL VBPL thật trên giao diện để xác nhận cả CORS và kết nối từ Railway tới nguồn.
+5. Mở `/healthz` trên domain vừa tạo. Với một frontend được chủ động cấu hình dùng API riêng, đặt URL `https://<domain-thật>/api/source` vào cấu hình nguồn của frontend đó. Giữ Pages độc lập thì tiếp tục để `apiUrl: ''`. Kiểm tra một URL VBPL thật để xác nhận cả CORS và kết nối từ Railway tới nguồn.
 
 Nếu cần thay CORS trong tab Variables, đặt `ALLOWED_ORIGINS=https://ptquanh.github.io` (origin không có tên repo hoặc đường dẫn). Không thêm token Railway hay GitHub vào frontend. Backend chưa được triển khai chỉ vì Dockerfile đã có trong repo; cần tạo service và có domain thực ở bước trên.
 
@@ -71,7 +130,9 @@ Thiết lập dùng Dockerfile và dashboard. Không thêm `railway.json`/`railw
 
 ## Triển khai Cloudflare Worker
 
-`worker.mjs` là module Worker dùng chung handler. `wrangler.jsonc` khai báo entrypoint và origin của Pages. Với tài khoản Cloudflare và Wrangler đã được thiết lập, chạy từ gốc repository:
+Đây là lựa chọn API serverless riêng. **Cloudflare Worker và Cloudflare Tunnel là hai cách triển khai khác nhau:** Worker chạy mã API trên Cloudflare; Tunnel chuyển truy cập tới ứng dụng Docker trên PC. Cấu hình PC hiện tại dùng Tunnel và không cần deploy Worker.
+
+`worker.mjs` là module Worker dùng chung handler. `wrangler.jsonc` khai báo entrypoint và origin cho phép. Với tài khoản Cloudflare và Wrangler đã được thiết lập, chạy từ gốc repository:
 
 ```bash
 npx wrangler dev --config server/wrangler.jsonc
@@ -80,7 +141,7 @@ npx wrangler deploy --config server/wrangler.jsonc
 
 Trước khi deploy, chọn tên Worker và danh sách origin thích hợp. Cấu hình không chứa tài khoản, token hoặc bí mật. Quy trình deploy yêu cầu quyền trên tài khoản Cloudflare và có thể yêu cầu đăng nhập trong môi trường của người quản trị; không đặt token triển khai trong `dist/` hoặc trong JavaScript của trình duyệt.
 
-Sau khi có URL HTTPS của API, cấu hình giao diện để gọi endpoint `/api/source` tại host đó. URL HTTPS là cần thiết cho bản Pages công khai; HTTP loopback chỉ dành cho phát triển tại máy. Việc chuẩn bị mã hoặc có Worker config chưa chứng minh host đã hoạt động: phải kiểm tra một lần đọc nguồn thật từ origin của Pages sau khi triển khai.
+Sau khi có URL HTTPS của API, cấu hình frontend sử dụng API riêng để gọi endpoint `/api/source` tại host đó. Pages tiếp tục để trống `apiUrl` nếu giữ bản xem nhanh độc lập. HTTP loopback chỉ dành cho phát triển tại máy. Việc chuẩn bị mã hoặc có Worker config chưa chứng minh host đã hoạt động: phải kiểm tra một lần đọc nguồn thật từ origin của frontend sau khi triển khai.
 
 Tài liệu Cloudflare: [cấu hình Wrangler](https://developers.cloudflare.com/workers/wrangler/configuration/), [fetch handler](https://developers.cloudflare.com/workers/runtime-apis/handlers/fetch/).
 
@@ -98,6 +159,7 @@ Tài liệu Cloudflare: [cấu hình Wrangler](https://developers.cloudflare.com
 
 ```bash
 node tests/validate-source-api.mjs
+node tests/validate-selfhost.mjs
 ```
 
-Suite dùng handler thật, decoder thật và transport fixture để kiểm tra hợp đồng, CORS, UUID, nội dung, checksum, chuyển hướng, kích thước và timeout. Fixture là văn bản giả định trong mã kiểm thử, không được đưa vào bộ dữ liệu công khai.
+Suite API dùng handler thật, decoder thật và transport fixture để kiểm tra hợp đồng, CORS, UUID, nội dung, checksum, chuyển hướng, kích thước và timeout. Suite self-host kiểm tra phục vụ giao diện, cấu hình runtime và ranh giới tệp công khai/API. Fixture là văn bản giả định trong mã kiểm thử, không được đưa vào bộ dữ liệu công khai. Kiểm tra này không thay thế việc build/chạy Docker trên PC, kết nối tunnel và đọc một nguồn thật qua domain.

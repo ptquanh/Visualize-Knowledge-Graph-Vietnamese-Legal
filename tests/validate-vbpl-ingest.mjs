@@ -12,7 +12,7 @@ const envelope=JSON.parse(fs.readFileSync(new URL('../dist/source-snapshots/'+en
 let checks=0;
 const check=(condition,message)=>{checks++;assert.ok(condition,message);};
 const digest=value=>createHash('sha256').update(value,'utf8').digest('hex');
-const baseUrl='https://ptquanh.github.io/Visulize-Knowledge-Graph-Vietnamese-Legal/';
+const baseUrl='https://ptquanh.github.io/Visualize-Knowledge-Graph-Vietnamese-Legal/';
 const indexUrl=new URL('source-snapshots/index.json',baseUrl).href;
 const snapshotUrl=new URL(entry.path,indexUrl).href;
 const realFetch=globalThis.fetch;
