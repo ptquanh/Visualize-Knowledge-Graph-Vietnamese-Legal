@@ -5,9 +5,11 @@
   const NS = 'http://www.w3.org/2000/svg';
   let instanceCount = 0;
   const palette = {
-    root: '#283b43', temporal: '#b77b38', time: '#b77b38',
+    root: '#283b43', scope: '#9a5967', jurisdiction: '#536f91', temporal: '#b77b38', time: '#b77b38',
+    issuer: '#9f7f4c', documenttype: '#7c699f', schemaentity: '#6979aa', ontologyclass: '#6979aa',
     document: '#287e83', consolidated: '#657ba5',
-    article: '#79529d', clause: '#79529d', point: '#79529d',
+    part: '#7d60a8', chapter: '#6d7ca3', section: '#448d8d', subsection: '#559d8f',
+    article: '#79529d', clause: '#79529d', point: '#79529d', paragraph: '#8b9f67', appendix: '#a3718b',
     provision: '#79529d', version: '#a684b9',
   };
   const relationPalette = {
@@ -16,6 +18,25 @@
     HAS_PART: '#b5bdc3', IN_SCOPE: '#c1b096', VIEW_CONTEXT: '#c1b096', VIEW_SCOPE: '#c1b096', VIEW_TIME: '#c1b096',
   };
   const legalRelations = new Set(['AMENDS', 'REPEALS', 'CONSOLIDATES', 'INCORPORATES_AMENDMENT_FROM']);
+  const structuralTypes = new Set(['VIEW_CONTEXT', 'VIEW_SCOPE', 'VIEW_TIME', 'HAS_PART', 'HAS_VERSION']);
+  const kindLabels = {
+    root: 'Gốc', scope: 'Phạm vi', jurisdiction: 'Phạm vi pháp lý', time: 'Thời điểm', temporal: 'Thời gian',
+    issuer: 'Cơ quan ban hành', documenttype: 'Loại văn bản', document: 'Văn bản', consolidated: 'Bản hợp nhất',
+    part: 'Phần', chapter: 'Chương', section: 'Mục', subsection: 'Tiểu mục', article: 'Điều', clause: 'Khoản',
+    point: 'Điểm', paragraph: 'Đoạn', appendix: 'Phụ lục', provision: 'Thành phần', version: 'Phiên bản',
+    schemaentity: 'Thực thể schema', ontologyclass: 'Lớp thực thể',
+  };
+  function textValue(value) { return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : ''; }
+  function normalizedKind(node) { return String(node.kind || 'provision').replace(/[\s_-]/g, '').toLowerCase(); }
+  function presentation(node, showMetadata) {
+    const metadata = node.metadata && typeof node.metadata === 'object' ? node.metadata : {};
+    return {
+      name: showMetadata && textValue(metadata.name) || textValue(node.label) || String(node.id),
+      type: textValue(node.typeLabel) || textValue(metadata.type) || kindLabels[normalizedKind(node)] || textValue(node.kind) || 'Thành phần',
+      description: textValue(node.description) || textValue(metadata.description),
+    };
+  }
+  function hierarchyEdge(edge) { return edge.hierarchical !== false && !legalRelations.has(edge.type) && (structuralTypes.has(edge.type) || edge.hierarchical === true); }
 
   function el(name, attrs, text) {
     const element = document.createElementNS(NS, name);
@@ -39,8 +60,8 @@
       else line += (line ? ' ' : '') + word;
     }
     if (line) lines.push(line);
-    if (lines.length > 2) return [lines[0], lines.slice(1).join(' ').slice(0, limit - 1) + '…'];
-    return lines;
+    if (lines.length > 2) return [lines[0].slice(0, limit), lines.slice(1).join(' ').slice(0, limit - 1) + '…'];
+    return lines.map(line => line.length > limit ? line.slice(0, limit - 1) + '…' : line);
   }
   function create(options) {
     if (!options || !options.container) throw new Error('LegalForceGraph requires a container.');
@@ -48,7 +69,7 @@
     const onSelect = typeof options.onSelect === 'function' ? options.onSelect : function () {};
     const prefix = 'legal-force-' + (++instanceCount) + '-';
     let width = 900, height = 640, nodes = [], edges = [], nodeMap = new Map();
-    let selectedId = null, hoveredId = null, frame = null, alpha = 0, ticks = 0;
+    let selectedId = null, hoveredId = null, frame = null, alpha = 0, ticks = 0, showMetadata = false;
     let disposed = false, firstLayout = true, pendingFit = false, userPositioned = false;
     let transform = { x: 450, y: 320, k: 1 };
     const positions = new Map(), pointers = new Map();
@@ -70,6 +91,7 @@
       .legal-force-svg .lf-node{cursor:pointer;outline:none;transition:opacity .16s}
       .legal-force-svg .lf-node-label{font:500 12px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-anchor:middle;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round;pointer-events:all}
       .legal-force-svg .lf-node-subtitle{font:11px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-anchor:middle;fill:#8b929b;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round;pointer-events:all}
+      .legal-force-svg .lf-node-description{font:10.5px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-anchor:middle;fill:#6f7584;paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round;pointer-events:all}
       .legal-force-svg .lf-node[aria-pressed="true"] .lf-node-label{font-weight:650}
       .legal-force-svg .lf-node:focus .lf-halo{opacity:.2}
       .legal-force-svg .lf-node:focus .lf-dot{stroke-width:3}
@@ -87,10 +109,10 @@
     svg.append(style, defs, background, viewport);
     container.replaceChildren(svg);
 
-    function kindOf(n) { return String(n.kind || 'provision').toLowerCase(); }
-    function isRoot(n) { return /root|scope|central|jurisdiction/.test(kindOf(n)); }
+    function kindOf(n) { return normalizedKind(n); }
+    function isRoot(n) { return /^(root|scope|central|jurisdiction)$/.test(kindOf(n)) && n._isRoot !== false; }
     function isTime(n) { return /time|temporal|period|effect/.test(kindOf(n)); }
-    function isDoc(n) { return /document|consolidat/.test(kindOf(n)); }
+    function isDoc(n) { return /^(document|consolidated|consolidation)$/.test(kindOf(n)); }
     function isVersion(n) { return /version/.test(kindOf(n)); }
     function colorOf(n) {
       const kind = kindOf(n);
@@ -99,7 +121,7 @@
     }
     function radiusOf(n) {
       if (Number.isFinite(n.radius)) return Math.max(4, Math.min(18, n.radius));
-      return isRoot(n) ? 11 : isTime(n) ? 8 : isDoc(n) ? 9 : isVersion(n) ? 5 : 6;
+      return isRoot(n) ? 11 : isTime(n) ? 8 : isDoc(n) ? 9 : /^(issuer|documenttype|jurisdiction|ontologyclass|schemaentity)$/.test(kindOf(n)) ? 8 : isVersion(n) ? 5 : 6;
     }
     function markerFor(color) {
       const id = prefix + 'arrow-' + hash(color).toString(36);
@@ -125,9 +147,9 @@
       if (!nodes.length || !width || !height) return;
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const n of nodes) {
-        const labelHalf = Math.max(32, Math.min(105, String(n.label || '').length * 3.2));
+        const labelHalf = Math.max(32, Math.min(showMetadata ? 125 : 105, String(n.presentation.name || '').length * 3.2));
         minX = Math.min(minX, n.x - labelHalf); maxX = Math.max(maxX, n.x + labelHalf);
-        minY = Math.min(minY, n.y - 24); maxY = Math.max(maxY, n.y + 58);
+        minY = Math.min(minY, n.y - 24); maxY = Math.max(maxY, n.y + (showMetadata ? 90 : 58));
       }
       const pad = width < 600 ? 26 : 48;
       const availableWidth = Math.max(120, width - pad * 2), availableHeight = Math.max(160, height - pad * 2);
@@ -146,6 +168,7 @@
         n.halo.setAttribute('opacity', picked ? '.15' : focused ? '.09' : '0');
         n.dot.setAttribute('stroke-width', picked ? '2.4' : '1.5');
         n.labelElement.setAttribute('font-weight', picked || isDoc(n) || isRoot(n) ? '650' : '500');
+        if (n.descriptionElement) n.descriptionElement.setAttribute('visibility', picked || focused ? 'visible' : 'hidden');
       }
       for (const e of edges) {
         const adjacent = !focusId || e.from === focusId || e.to === focusId;
@@ -165,7 +188,7 @@
         const a = nodeMap.get(e.from), b = nodeMap.get(e.to);
         const dx = b.x - a.x, dy = b.y - a.y, distance = Math.max(1, Math.hypot(dx, dy));
         const nx = -dy / distance, ny = dx / distance;
-        const offset = (legalRelations.has(e.type) ? 29 : 8) * (hash(e.id) % 2 ? 1 : -1);
+        const offset = (!hierarchyEdge(e) ? 29 : 8) * (hash(e.id) % 2 ? 1 : -1);
         const bend = Math.min(55, distance * .13) * offset / 20;
         const cx = (a.x + b.x) / 2 + nx * bend, cy = (a.y + b.y) / 2 + ny * bend;
         const startAngle = Math.atan2(cy - a.y, cx - a.x), endAngle = Math.atan2(b.y - cy, b.x - cx);
@@ -183,7 +206,8 @@
         return [group, { x: Math.cos(angle) * 245, y: Math.sin(angle) * 170 }];
       }));
       const incoming = new Map();
-      for (const e of nextEdges) if (!legalRelations.has(e.type)) incoming.set(e.to, e.from);
+      for (const e of nextEdges) if (hierarchyEdge(e) && !incoming.has(e.to)) incoming.set(e.to, e.from);
+      for (const n of nextNodes) n._isRoot = !incoming.has(n.id);
       const seeded = new Map();
       function position(n, depth) {
         if (seeded.has(n.id)) return seeded.get(n.id);
@@ -229,8 +253,8 @@
             const cx = dx / d * collision, cy = dy / d * collision;
             a.vx -= cx; a.vy -= cy; b.vx += cx; b.vy += cy;
           }
-          const labelWidthA = Math.min(130, Math.max(60, String(a.label).length * 5.6));
-          const labelWidthB = Math.min(130, Math.max(60, String(b.label).length * 5.6));
+          const labelWidthA = Math.min(150, Math.max(60, String(a.presentation.name).length * 5.6));
+          const labelWidthB = Math.min(150, Math.max(60, String(b.presentation.name).length * 5.6));
           if (Math.abs(dx) < (labelWidthA + labelWidthB) / 2 && Math.abs(dy) < 42 && d > minDist * .7) {
             const push = (42 - Math.abs(dy)) * .045;
             const sign = dy >= 0 ? 1 : -1;
@@ -241,8 +265,8 @@
       for (const e of edges) {
         const a = nodeMap.get(e.from), b = nodeMap.get(e.to);
         const dx = b.x - a.x, dy = b.y - a.y, d = Math.max(1, Math.hypot(dx, dy));
-        const desired = legalRelations.has(e.type) ? 200 : isDoc(a) || isDoc(b) ? 155 : isTime(a) || isRoot(a) ? 145 : isVersion(b) ? 90 : 118;
-        const strength = (legalRelations.has(e.type) ? .006 : .018) * alpha;
+        const desired = !hierarchyEdge(e) ? 200 : isDoc(a) || isDoc(b) ? 155 : isTime(a) || isRoot(a) ? 145 : isVersion(b) ? 90 : 118;
+        const strength = (!hierarchyEdge(e) ? .006 : .018) * alpha;
         const force = (d - desired) * strength;
         a.vx += dx / d * force; a.vy += dy / d * force;
         b.vx -= dx / d * force; b.vy -= dy / d * force;
@@ -274,9 +298,11 @@
     }
     function setData(model) {
       const previousIds = new Set(nodes.map(n => n.id));
+      showMetadata = Boolean(model && model.showMetadata);
+      svg.setAttribute('data-show-metadata', showMetadata ? 'true' : 'false');
       const nextNodes = Array.isArray(model && model.nodes) ? model.nodes : [];
       const seen = new Set();
-      nodes = nextNodes.filter(n => n && typeof n.id === 'string' && !seen.has(n.id) && seen.add(n.id)).map(n => ({ ...n, label: String(n.label || n.id) }));
+      nodes = nextNodes.filter(n => n && typeof n.id === 'string' && !seen.has(n.id) && seen.add(n.id)).map(n => ({ ...n, label: String(n.label || n.id), presentation: presentation(n, showMetadata) }));
       nodeMap = new Map(nodes.map(n => [n.id, n]));
       edges = (Array.isArray(model && model.edges) ? model.edges : []).filter(e => e && nodeMap.has(e.from) && nodeMap.has(e.to) && e.from !== e.to).map((e, i) => ({ ...e, id: String(e.id || 'edge-' + i), type: String(e.type || 'HAS_PART') }));
       selectedId = model && nodeMap.has(model.selectedId) ? model.selectedId : null;
@@ -294,8 +320,8 @@
         n.r = radiusOf(n);
         const color = colorOf(n);
         const statusLabel = { future: 'Chưa đến mốc hiệu lực', active: 'Trong khoảng dữ liệu đã nạp', changed: 'Có thay đổi đã ghi nhận', repealed: 'Đã bãi bỏ theo căn cứ đã nạp', unknown: 'Chưa xác định tại ngày này', authentication: 'Ngày xác thực bản hợp nhất' }[n.status] || '';
-        const title = [n.label, n.subtitle, statusLabel].filter(Boolean).join(' · ');
-        const g = el('g', { class: 'lf-node', role: 'button', tabindex: '0', 'data-node-id': n.id, 'aria-label': title, 'aria-pressed': 'false' });
+        const title = [n.presentation.name, n.subtitle, showMetadata ? n.presentation.type : '', showMetadata ? n.presentation.description : '', statusLabel].filter(Boolean).join(' · ');
+        const g = el('g', { class: 'lf-node', role: 'button', tabindex: '0', 'data-node-id': n.id, 'data-node-kind': kindOf(n), 'aria-label': title, 'aria-pressed': 'false' });
         g.append(el('title', {}, title));
         g.append(el('circle', { r: Math.max(22, n.r + 8), fill: 'transparent', class: 'lf-hit' }));
         n.halo = el('circle', { r: n.r + 12, fill: color, opacity: '0', class: 'lf-halo' });
@@ -305,11 +331,17 @@
         if (repealed) n.dot.setAttribute('fill-opacity', '.3');
         g.append(n.halo, n.dot);
         if (repealed) g.append(el('path', { d: 'M' + (-n.r * .6) + ',' + (-n.r * .6) + ' L' + (n.r * .6) + ',' + (n.r * .6), stroke: color, 'stroke-width': '1.6', 'stroke-linecap': 'round', 'pointer-events': 'none' }));
-        const lines = splitLabel(n.label, isDoc(n) ? 25 : 26);
+        const lines = splitLabel(n.presentation.name, isDoc(n) ? 25 : 26);
         n.labelElement = el('text', { class: 'lf-node-label', fill: isRoot(n) ? '#243941' : color, y: n.r + 18 });
         lines.forEach((line, i) => n.labelElement.append(el('tspan', { x: '0', dy: i ? '15' : '0' }, line)));
         g.append(n.labelElement);
-        if (n.subtitle) g.append(el('text', { class: 'lf-node-subtitle', x: '0', y: n.r + 19 + lines.length * 15 }, String(n.subtitle).length > 37 ? String(n.subtitle).slice(0, 36) + '…' : String(n.subtitle)));
+        const caption = showMetadata ? n.presentation.type : textValue(n.subtitle);
+        if (caption) g.append(el('text', { class: 'lf-node-subtitle', x: '0', y: n.r + 19 + lines.length * 15 }, caption.length > 37 ? caption.slice(0, 36) + '…' : caption));
+        if (showMetadata && n.presentation.description) {
+          n.descriptionElement = el('text', { class: 'lf-node-description', x: '0', y: n.r + 34 + lines.length * 15, visibility: 'hidden' });
+          splitLabel(n.presentation.description, 38).forEach((line, i) => n.descriptionElement.append(el('tspan', { x: '0', dy: i ? '13' : '0' }, line)));
+          g.append(n.descriptionElement);
+        }
         g.addEventListener('pointerenter', function () { if (!gesture) { hoveredId = n.id; updateEmphasis(); } });
         g.addEventListener('pointerleave', function () { if (!gesture) { hoveredId = null; updateEmphasis(); } });
         g.addEventListener('keydown', function (event) {

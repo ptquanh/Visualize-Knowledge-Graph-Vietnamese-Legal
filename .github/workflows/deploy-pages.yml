@@ -35,12 +35,8 @@ jobs:
 
       - name: Validate data and application
         run: |
-          node tests/validate-data.mjs
-          node tests/validate-app.mjs
-          node tests/validate-tree.mjs
-          node --check dist/app.js
-          node --check dist/graph.js
-          node --check dist/tree.js
+          for test in tests/validate-*.mjs; do node "$test"; done
+          for script in dist/*.js; do node --check "$script"; done
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

@@ -3,20 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Khám phá văn bản pháp luật Việt Nam bằng đồ thị tương tác, phiên bản điều khoản và bằng chứng nguồn.">
+  <meta name="description" content="Không gian phòng lab khám phá cấu trúc knowledge graph pháp luật Việt Nam, phân tích nguồn và chuẩn bị dữ liệu temporal KG.">
   <meta name="theme-color" content="#ffffff">
   <title>Pháp luật Graph · Khám phá quan hệ</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="tree-ui.css">
+  <link rel="stylesheet" href="lab.css">
   <script src="data.js" defer></script>
+  <script src="kg-model.js" defer></script>
+  <script src="ingest.js" defer></script>
   <script src="graph.js" defer></script>
   <script src="tree.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="lab.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#graph-canvas">Đến đồ thị</a>
   <header class="topbar">
-    <a class="brand" href="#" aria-label="Pháp luật Graph"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Pháp luật</strong><span class="brand-type">Graph</span></a>
+    <a class="brand" href="#" aria-label="Pháp luật Graph"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Pháp luật</strong><span class="brand-type">KG Lab</span></a>
     <div class="search-wrap">
       <label class="sr-only" for="graph-search">Tìm văn bản hoặc điều khoản</label>
       <input id="graph-search" type="search" placeholder="Tìm văn bản, điều khoản…" autocomplete="off" aria-controls="search-results" aria-expanded="false">
@@ -24,6 +28,8 @@
     </div>
     <label class="date-control" for="as-of-date"><span>Tại ngày</span><input id="as-of-date" type="date" value="2025-07-01" min="1900-01-01" max="2100-12-31"></label>
     <div class="top-actions">
+      <button id="analyze-button" class="tool-button button-accent" type="button">＋ Phân tích nguồn</button>
+      <button id="schema-button" class="tool-button" type="button" aria-pressed="false">Mô hình KG</button>
       <button id="sources-button" class="tool-button" type="button">Nguồn</button>
       <button id="import-button" class="tool-button" type="button">Nhập</button>
       <button id="export-button" class="tool-button button-accent" type="button">Xuất JSON</button>
@@ -33,20 +39,22 @@
   <div class="filterbar">
     <div class="filter-group">
       <button id="layout-toggle" class="layout-toggle" type="button" aria-pressed="false" aria-controls="graph-canvas tree-canvas" aria-label="Chuyển sang dạng cây phân cấp"><svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="M10 6v4M4 14v-4h12v4"/><rect x="7" y="1" width="6" height="5" rx="1"/><rect x="1" y="14" width="6" height="5" rx="1"/><rect x="13" y="14" width="6" height="5" rx="1"/></svg><span id="layout-toggle-label">Dạng cây</span></button>
+      <label class="check-control metadata-control"><input id="show-metadata" type="checkbox"><span>Thông tin node</span></label>
       <label class="check-control"><input id="show-components" type="checkbox" checked><span>Thành phần</span></label>
       <label class="check-control"><input id="show-versions" type="checkbox"><span>Phiên bản</span></label>
       <details id="relation-menu" class="filter-menu"><summary>Quan hệ pháp lý <span aria-hidden="true">⌄</span></summary><div class="filter-popover"><label class="check-control"><input id="show-amendments" type="checkbox" checked><span>Sửa đổi</span></label><label class="check-control"><input id="show-repeals" type="checkbox" checked><span>Bãi bỏ</span></label><label class="check-control"><input id="show-consolidations" type="checkbox" checked><span>Hợp nhất</span></label></div></details>
     </div>
-    <div class="filter-context"><span id="dataset-counter">Đang nạp dữ liệu…</span><span class="context-divider" aria-hidden="true">·</span><span id="date-display">Tại 01/07/2025</span><span class="context-divider" aria-hidden="true">·</span><span>Theo dữ liệu đã nạp</span></div>
+    <label class="document-filter"><span class="sr-only">Văn bản đang xem</span><select id="document-filter" aria-label="Văn bản đang xem"><option value="">Tất cả văn bản đã nạp</option></select></label>
   </div>
+  <div class="lab-context"><span id="view-context-label">DỮ LIỆU ĐÃ NẠP</span><span id="dataset-counter">Đang nạp dữ liệu…</span><span id="date-display">Tại 01/07/2025</span><span class="lab-context-note" id="scope-note">Cấu trúc mở cho mọi loại văn bản · Phạm vi dữ liệu được ghi riêng</span><label class="detail-filter"><span>Mức cấu trúc</span><select id="structure-depth"><option value="all">Tất cả thành phần</option><option value="article">Đến Điều</option><option value="structure">Phần / Chương / Mục</option></select></label><label class="detail-filter"><span>Tối đa</span><select id="node-limit"><option value="250">250 node</option><option value="500">500 node</option><option value="1000">1.000 node</option></select></label></div>
   <main class="graph-workspace">
     <section class="graph-stage" aria-label="Không gian đồ thị">
       <div id="graph-canvas" class="graph-canvas" aria-label="Đồ thị văn bản pháp luật tương tác"></div>
       <div id="tree-canvas" class="graph-canvas" aria-label="Cây phân cấp văn bản pháp luật" hidden></div>
       <div id="graph-empty" class="graph-empty" hidden></div>
-      <div id="graph-hint" class="graph-hint"><strong>Khám phá từ Trung ương</strong><span>Chọn một nút để xem nội dung và căn cứ. Kéo nút để sắp xếp.</span></div>
+      <div id="graph-hint" class="graph-hint"><strong>Khám phá pháp luật Việt Nam</strong><span>Chọn một nút để xem nội dung. Bật Thông tin node để khám phá mô hình.</span></div>
       <div id="app-message" class="app-message" role="status" hidden></div>
-      <div id="graph-legend" class="graph-legend" aria-label="Chú giải loại nút"><span><i style="--legend-color:#9a5967"></i>Phạm vi</span><span><i style="--legend-color:#7957ac"></i>Thời gian</span><span><i style="--legend-color:#4f79ad"></i>Văn bản</span><span><i style="--legend-color:#278e84"></i>Điều</span><span><i style="--legend-color:#7d9e49"></i>Khoản</span><span><i style="--legend-color:#bf913c"></i>Điểm</span><span id="versions-legend" hidden><i style="--legend-color:#9c85bf"></i>Phiên bản</span></div>
+      <div id="graph-legend" class="graph-legend" aria-label="Chú giải loại nút"><span><i style="--legend-color:#9a5967"></i>Phạm vi</span><span><i style="--legend-color:#9f7f4c"></i>Cơ quan</span><span><i style="--legend-color:#7c699f"></i>Loại văn bản</span><span><i style="--legend-color:#287e83"></i>Văn bản</span><span><i style="--legend-color:#6d7ca3"></i>Chương</span><span><i style="--legend-color:#79529d"></i>Điều / Khoản / Điểm</span><span id="versions-legend" hidden><i style="--legend-color:#a684b9"></i>Phiên bản</span></div>
       <div id="tree-note" class="tree-note" hidden>Cấu trúc phân cấp · Xem quan hệ pháp lý trong chi tiết nút</div>
       <div class="canvas-controls" aria-label="Điều khiển khung nhìn"><button id="zoom-out" type="button" aria-label="Thu nhỏ">−</button><button id="fit-button" type="button">Vừa khung</button><button id="zoom-in" type="button" aria-label="Phóng to">+</button><button id="tree-expand-all" type="button" hidden>Mở tất cả</button><button id="tree-collapse-all" type="button" hidden>Thu gọn</button></div>
       <div class="canvas-footnote"><span id="graph-counter"></span><span id="canvas-help">Cuộn để phóng to · Kéo nền để di chuyển</span></div>

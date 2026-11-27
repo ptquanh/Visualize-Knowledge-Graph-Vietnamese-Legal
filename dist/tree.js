@@ -4,6 +4,14 @@
 
   const NS = 'http://www.w3.org/2000/svg';
   const structuralTypes = new Set(['VIEW_CONTEXT', 'HAS_PART', 'HAS_VERSION']);
+  const legalRelations = new Set(['AMENDS', 'REPEALS', 'CONSOLIDATES', 'INCORPORATES_AMENDMENT_FROM']);
+  const kindLabels = {
+    root: 'Gốc', scope: 'Phạm vi', jurisdiction: 'Phạm vi pháp lý', time: 'Thời điểm', temporal: 'Thời gian',
+    issuer: 'Cơ quan ban hành', documenttype: 'Loại văn bản', document: 'Văn bản', consolidated: 'Bản hợp nhất',
+    part: 'Phần', chapter: 'Chương', section: 'Mục', subsection: 'Tiểu mục', article: 'Điều', clause: 'Khoản',
+    point: 'Điểm', paragraph: 'Đoạn', appendix: 'Phụ lục', provision: 'Thành phần', version: 'Phiên bản',
+    schemaentity: 'Thực thể schema', ontologyclass: 'Lớp thực thể',
+  };
   const levelColors = [
     { fill: '#253346', stroke: '#253346', text: '#ffffff', secondary: '#e0e6ef' },
     { fill: '#91a0b5', stroke: '#91a0b5', text: '#ffffff', secondary: '#f0f3f8' },
@@ -20,12 +28,36 @@
 
   function numberOr(value, fallback) { return Number.isFinite(value) ? value : fallback; }
   function idSet(value) { return value && typeof value !== 'string' && typeof value[Symbol.iterator] === 'function' ? new Set(value) : new Set(); }
-  function cardSize(node, options) {
-    const kind = String(node.kind || '').toLowerCase();
-    const wide = /document|scope|time/.test(kind);
+  function textValue(value) { return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : ''; }
+  function normalizedKind(node) { return String(node.kind || 'provision').replace(/[\s_-]/g, '').toLowerCase(); }
+  function isDocument(node) { return /^(document|consolidated|consolidation)$/.test(normalizedKind(node)); }
+  function presentation(node, showMetadata) {
+    const metadata = node.metadata && typeof node.metadata === 'object' ? node.metadata : {};
     return {
-      width: Math.max(100, numberOr(options.cardWidth, wide ? 180 : 150)),
-      height: Math.max(56, numberOr(options.cardHeight, kind === 'document' ? 88 : 74)),
+      name: showMetadata && textValue(metadata.name) || textValue(node.label) || String(node.id),
+      type: textValue(node.typeLabel) || textValue(metadata.type) || kindLabels[normalizedKind(node)] || textValue(node.kind) || 'Thành phần',
+      description: textValue(node.description) || textValue(metadata.description),
+    };
+  }
+  function hierarchyEdge(edge) { return edge.hierarchical !== false && !legalRelations.has(edge.type) && (structuralTypes.has(edge.type) || edge.hierarchical === true); }
+  function nodeColor(node) {
+    const kind = normalizedKind(node);
+    if (node.depth === 0 || kind === 'root' || kind === 'jurisdiction') return levelColors[0];
+    if (kind === 'scope' || kind === 'time') return levelColors[1];
+    if (kind === 'issuer') return { fill: '#8292b1', stroke: '#7888a7', text: '#ffffff', secondary: '#edf1fa' };
+    if (kind === 'documenttype') return { fill: '#b0a8de', stroke: '#a198d4', text: '#ffffff', secondary: '#f5f3ff' };
+    if (isDocument(node)) return levelColors[2];
+    if (node.documentDepth !== null) return levelColors[Math.min(5, 2 + node.documentDepth)];
+    return levelColors[Math.min(node.depth, levelColors.length - 1)];
+  }
+  function cardSize(node, options) {
+    const kind = normalizedKind(node);
+    const wide = /^(root|jurisdiction|issuer|documenttype|document|scope|time|ontologyclass|schemaentity)$/.test(kind);
+    const detail = presentation(node, options.showMetadata);
+    const richHeight = detail.description ? 126 : 104;
+    return {
+      width: Math.max(100, numberOr(options.cardWidth, options.showMetadata ? wide ? 220 : 196 : wide ? 180 : 150)),
+      height: Math.max(56, numberOr(options.cardHeight, options.showMetadata ? richHeight : kind === 'document' || /issuer|documenttype|ontologyclass|schemaentity/.test(kind) ? 88 : 74)),
     };
   }
 
@@ -35,21 +67,22 @@
    * visibleIds is a Set, and allNodes includes hidden descendants.
    */
   function layout(model, options) {
-    options = options || {};
+    options = { ...(options || {}) };
     model = model || {};
+    if (options.showMetadata === undefined) options.showMetadata = Boolean(model.showMetadata);
     const sourceNodes = Array.isArray(model.nodes) ? model.nodes : [];
     const sourceEdges = Array.isArray(model.edges) ? model.edges : [];
     const allNodes = [], nodeMap = new Map(), inputOrder = new Map();
     sourceNodes.forEach(function (item, index) {
       if (!item || typeof item.id !== 'string' || nodeMap.has(item.id)) return;
-      const node = { ...item, label: String(item.label || item.id), ...cardSize(item, options) };
+      const node = { ...item, label: String(item.label || item.id), presentation: presentation(item, options.showMetadata), ...cardSize(item, options) };
       allNodes.push(node); nodeMap.set(node.id, node); inputOrder.set(node.id, index);
     });
     const parentById = new Map(), childrenById = new Map(allNodes.map(n => [n.id, []]));
     const parentEdge = new Map();
     const candidates = sourceEdges.map((edge, index) => ({ edge, index })).filter(function (entry) {
       const edge = entry.edge;
-      return edge && structuralTypes.has(edge.type) && edge.from !== edge.to && nodeMap.has(edge.from) && nodeMap.has(edge.to);
+      return edge && hierarchyEdge(edge) && edge.from !== edge.to && nodeMap.has(edge.from) && nodeMap.has(edge.to);
     }).sort(function (a, b) {
       const pa = a.edge.type === 'VIEW_CONTEXT' ? 1 : 0, pb = b.edge.type === 'VIEW_CONTEXT' ? 1 : 0;
       return pa - pb || a.index - b.index;
@@ -76,16 +109,19 @@
     for (const list of childrenById.values()) list.sort(compareIds);
     const roots = allNodes.filter(n => !parentById.has(n.id)).map(n => n.id).sort(compareIds);
     const collapsedIds = idSet(options.collapsedIds), expandedIds = idSet(options.expandedIds);
-    const collapseDepth = numberOr(options.defaultCollapseDepth, 3);
-    function describe(id, depth) {
+    const collapseDepth = Number.isFinite(options.defaultCollapseDepth) ? options.defaultCollapseDepth : null;
+    function describe(id, depth, documentDepth) {
       const node = nodeMap.get(id), children = childrenById.get(id);
+      const navigationKind = /^(root|jurisdiction|scope|issuer|documenttype|time|temporal)$/.test(normalizedKind(node));
+      node.documentDepth = isDocument(node) ? 0 : documentDepth === null ? null : documentDepth + 1;
       node.depth = depth;
       node.parentId = parentById.get(id) || null;
       node.childrenIds = children.slice();
-      node.collapsed = children.length > 0 && (collapsedIds.has(id) || (!expandedIds.has(id) && depth >= collapseDepth));
-      for (const child of children) describe(child, depth + 1);
+      const defaultCollapsed = collapseDepth !== null ? depth >= collapseDepth : node.documentDepth !== null ? node.documentDepth >= 1 : !navigationKind && depth >= 3;
+      node.collapsed = children.length > 0 && (collapsedIds.has(id) || (!expandedIds.has(id) && defaultCollapsed));
+      for (const child of children) describe(child, depth + 1, node.documentDepth);
     }
-    for (const root of roots) describe(root, 0);
+    for (const root of roots) describe(root, 0, null);
 
     const visibleIds = new Set(), visibleNodes = [], visibleEdges = [];
     function collect(id) {
@@ -140,8 +176,8 @@
       else line += (line ? ' ' : '') + word;
     }
     if (line) lines.push(line);
-    if (lines.length > maxLines) return lines.slice(0, maxLines - 1).concat(lines.slice(maxLines - 1).join(' ').slice(0, limit - 1) + '…');
-    return lines;
+    if (lines.length > maxLines) return lines.slice(0, maxLines - 1).map(line => line.slice(0, limit)).concat(lines.slice(maxLines - 1).join(' ').slice(0, limit - 1) + '…');
+    return lines.map(line => line.length > limit ? line.slice(0, limit - 1) + '…' : line);
   }
   function create(options) {
     if (!options || !options.container) throw new Error('LegalTreeGraph requires a container.');
@@ -167,6 +203,8 @@
       .legal-tree-svg .lt-card:focus{stroke:#3f557d;stroke-width:3.5}
       .legal-tree-svg .lt-label{font:600 13.5px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-anchor:middle;pointer-events:all}
       .legal-tree-svg .lt-subtitle{font:11px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-anchor:middle;pointer-events:all}
+      .legal-tree-svg .lt-metadata-type{font:600 10.5px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.3px;text-anchor:middle;pointer-events:all}
+      .legal-tree-svg .lt-description{font:11px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-anchor:middle;pointer-events:all}
       .legal-tree-svg .lt-toggle{cursor:pointer;outline:none}
       .legal-tree-svg .lt-toggle:focus circle{stroke-width:2.5;stroke:#4e5d82}
       .legal-tree-svg .lt-toggle:hover circle{fill:#ffffff;fill-opacity:.75}
@@ -259,19 +297,19 @@
         edgeLayer.append(path); edgeElements.push({ edge, path });
       }
       for (const node of tree.nodes) {
-        const color = levelColors[Math.min(node.depth, levelColors.length - 1)];
-        const title = [node.label, node.subtitle, statusLabels[node.status]].filter(Boolean).join(' · ');
-        const group = svgElement('g', { class: 'lt-node', transform: 'translate(' + node.x + ' ' + node.y + ')', 'data-node-id': node.id, role: 'group', 'aria-label': node.label });
+        const color = nodeColor(node);
+        const title = [node.presentation.name, node.subtitle, model.showMetadata ? node.presentation.type : '', model.showMetadata ? node.presentation.description : '', statusLabels[node.status]].filter(Boolean).join(' · ');
+        const group = svgElement('g', { class: 'lt-node', transform: 'translate(' + node.x + ' ' + node.y + ')', 'data-node-id': node.id, 'data-node-kind': normalizedKind(node), role: 'group', 'aria-label': node.presentation.name });
         group.append(svgElement('title', {}, title));
         const halo = svgElement('rect', { x: -node.width / 2 - 5, y: '-5', width: node.width + 10, height: node.height + 10, rx: '16', fill: '#e9e7fb', opacity: '0', 'pointer-events': 'none' });
         const card = svgElement('rect', { class: 'lt-card', x: -node.width / 2, y: '0', width: node.width, height: node.height, rx: '12', fill: color.fill, stroke: color.stroke, 'stroke-width': '1.1', role: 'button', tabindex: '0', 'aria-label': title, 'aria-pressed': 'false' });
         if (node.status === 'future') { card.setAttribute('stroke-dasharray', '5 3'); card.setAttribute('fill-opacity', '.65'); }
         if (node.status === 'repealed') card.setAttribute('fill-opacity', '.5');
         group.append(halo, card);
-        const labelLines = wrapText(node.label, Math.floor((node.width - 25) / 7), 2);
-        const subtitleLines = node.subtitle ? wrapText(node.subtitle, Math.floor((node.width - 24) / 5.7), 2) : [];
+        const labelLines = wrapText(node.presentation.name, Math.floor((node.width - 25) / 7), 2);
+        const subtitleLines = !model.showMetadata && node.subtitle ? wrapText(node.subtitle, Math.floor((node.width - 24) / 5.7), 2) : [];
         const contentHeight = labelLines.length * 17 + (subtitleLines.length ? 5 + subtitleLines.length * 13 : 0);
-        const textTop = Math.max(20, (node.height - contentHeight) / 2 + 12 - (node.childrenIds.length ? 4 : 0));
+        const textTop = model.showMetadata ? 25 : Math.max(20, (node.height - contentHeight) / 2 + 12 - (node.childrenIds.length ? 4 : 0));
         const label = svgElement('text', { class: 'lt-label', x: '0', y: textTop, fill: color.text });
         labelLines.forEach((line, index) => label.append(svgElement('tspan', { x: '0', dy: index ? '17' : '0' }, line)));
         group.append(label);
@@ -279,6 +317,15 @@
           const subtitle = svgElement('text', { class: 'lt-subtitle', x: '0', y: textTop + labelLines.length * 17 + 2, fill: color.secondary });
           subtitleLines.forEach((line, index) => subtitle.append(svgElement('tspan', { x: '0', dy: index ? '13' : '0' }, line)));
           group.append(subtitle);
+        }
+        if (model.showMetadata) {
+          const typeY = textTop + labelLines.length * 17 + 3;
+          group.append(svgElement('text', { class: 'lt-metadata-type', x: '0', y: typeY, fill: color.secondary }, wrapText(node.presentation.type, Math.floor((node.width - 26) / 5.6), 1)[0] || ''));
+          if (node.presentation.description) {
+            const description = svgElement('text', { class: 'lt-description', x: '0', y: typeY + 18, fill: color.secondary });
+            wrapText(node.presentation.description, Math.floor((node.width - 26) / 5.7), 2).forEach((line, index) => description.append(svgElement('tspan', { x: '0', dy: index ? '13' : '0' }, line)));
+            group.append(description);
+          }
         }
         if (node.status === 'repealed') group.append(svgElement('path', { d: 'M' + (-node.width / 2 + 10) + ',12 h12', stroke: '#ad646f', 'stroke-width': '2', 'stroke-linecap': 'round', 'pointer-events': 'none' }));
         card.addEventListener('keydown', function (event) {
@@ -288,8 +335,9 @@
           const toggleLabel = (node.collapsed ? 'Mở' : 'Thu') + ' nhánh ' + node.label + ' (' + node.childrenIds.length + ' thành phần)';
           const toggle = svgElement('g', { class: 'lt-toggle', transform: 'translate(' + (node.width / 2 - 15) + ' ' + (node.height - 14) + ')', 'data-tree-toggle': node.id, role: 'button', tabindex: '0', 'aria-label': toggleLabel, 'aria-expanded': node.collapsed ? 'false' : 'true' });
           toggle.append(svgElement('title', {}, toggleLabel));
-          toggle.append(svgElement('circle', { r: '10', fill: '#ffffff', 'fill-opacity': node.depth < 3 ? '.3' : '.62', stroke: node.depth < 3 ? '#ffffff' : '#adb6d8', 'stroke-opacity': '.65', 'stroke-width': '1' }));
-          toggle.append(svgElement('path', { d: node.collapsed ? 'M-4,0 H4 M0,-4 V4' : 'M-4,0 H4', fill: 'none', stroke: node.depth < 3 ? '#ffffff' : '#566186', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'pointer-events': 'none' }));
+          const darkCard = color.text === '#ffffff';
+          toggle.append(svgElement('circle', { r: '10', fill: '#ffffff', 'fill-opacity': darkCard ? '.3' : '.62', stroke: darkCard ? '#ffffff' : '#adb6d8', 'stroke-opacity': '.65', 'stroke-width': '1' }));
+          toggle.append(svgElement('path', { d: node.collapsed ? 'M-4,0 H4 M0,-4 V4' : 'M-4,0 H4', fill: 'none', stroke: darkCard ? '#ffffff' : '#566186', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'pointer-events': 'none' }));
           toggle.addEventListener('keydown', function (event) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); toggleNode(node.id); } });
           group.append(toggle);
           if (node.collapsed) group.append(svgElement('text', { class: 'lt-count', x: -node.width / 2 + 12, y: node.height - 11, fill: color.secondary }, node.childrenIds.length + ' nhánh'));
@@ -309,7 +357,8 @@
       render(id); ensureVisible(id);
     }
     function setData(next) {
-      model = { nodes: Array.isArray(next && next.nodes) ? next.nodes : [], edges: Array.isArray(next && next.edges) ? next.edges : [] };
+      model = { nodes: Array.isArray(next && next.nodes) ? next.nodes : [], edges: Array.isArray(next && next.edges) ? next.edges : [], showMetadata: Boolean(next && next.showMetadata) };
+      svg.setAttribute('data-show-metadata', model.showMetadata ? 'true' : 'false');
       selectedId = model.nodes.some(n => n && n.id === (next && next.selectedId)) ? next.selectedId : null;
       tree = layout(model, { collapsedIds, expandedIds });
       if (selectedId) expandAncestors(selectedId);
@@ -334,10 +383,11 @@
     }
     function collapseAll() {
       collapsedIds.clear(); expandedIds.clear();
-      // Keep scope and date visible, then fold the document branches.
+      // Keep arbitrary navigation levels visible, then fold document branches.
+      const hasDocuments = tree.allNodes.some(isDocument);
       for (const node of tree.allNodes) {
-        if (node.depth < 2) expandedIds.add(node.id);
-        else if (node.depth === 2 && node.childrenIds.length) collapsedIds.add(node.id);
+        if (hasDocuments ? node.documentDepth === null : node.depth < 2) expandedIds.add(node.id);
+        else if ((hasDocuments ? isDocument(node) : node.depth === 2) && node.childrenIds.length) collapsedIds.add(node.id);
       }
       if (selectedId) expandAncestors(selectedId);
       render(); fit();

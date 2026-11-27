@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = fs.readFileSync(path.join(root, 'dist', 'app.js'), 'utf8');
 const dataset = JSON.parse(fs.readFileSync(path.join(root, 'dist', 'data.json'), 'utf8'));
+const model = createRequire(import.meta.url)(path.join(root, 'dist', 'kg-model.js'));
 const marker = "  $('graph-search').addEventListener";
 const cut = app.indexOf(marker);
 if (cut < 0) throw new Error('Cannot isolate the real app functions for testing');
@@ -20,7 +22,7 @@ const context = vm.createContext({
   URL,
   location: { href: 'https://example.test/mvp/' },
   document: { createElement: element, getElementById, querySelector: () => element() },
-  window: { LegalTreeGraph: { create: () => treeRenderer } },
+  window: { LegalKGModel:model, LegalTreeGraph: { create: () => treeRenderer } },
   requestAnimationFrame: callback => callback(),
 });
 vm.runInContext(app.slice(0, cut) + `
@@ -70,7 +72,9 @@ check(api.statusFor(consolidated, '2025-02-26').kind === 'future', 'Consolidatio
 check(api.statusFor(consolidated, '2025-02-27').kind === 'authentication', 'Authentication does not create new legal commencement');
 api.setDate('2025-07-01');
 const graph = api.graphModel();
-check(graph.nodes.length === 20 && graph.edges.length === 24, 'Default graph has the intended 20 nodes and 24 edges');
+check(graph.nodes.filter(item=>!item.virtual).length === dataset.documents.length+dataset.provisions.length, 'Default graph includes every real document and provision');
+check(graph.nodes.some(item=>item.virtual&&/Pháp luật Việt Nam/.test(item.label)), 'Navigation starts at the Vietnamese legal system');
+check(graph.nodes.some(item=>item.kind==='issuer')&&graph.nodes.some(item=>/document.?type/i.test(item.kind)), 'Navigation has issuer and open document-type groups');
 const graphIds = new Set(graph.nodes.map(n => n.id));
 for (const doc of dataset.documents) check(graphIds.has(doc.id), 'Legal graph overview preserves document ' + doc.id);
 for (const effect of dataset.effects) check(graphIds.has(effect.targetProvisionId), 'Legal graph overview includes affected provision ' + effect.targetProvisionId);
@@ -83,11 +87,11 @@ function exactLegalEndpoints(model) {
   });
 }
 check(exactLegalEndpoints(graph), 'Graph retains exact source and target provision IDs for every legal relation');
-check(graph.nodes.filter(n => n.id.startsWith('view:')).length === 2, 'Scope and date are only two display nodes');
+check(graph.nodes.filter(n=>n.virtual).every(n=>n.id.startsWith('view:')), 'All navigation groups use display-only IDs');
 check(!dataset.relations.some(r => r.type === 'VIEW_CONTEXT' || r.from.startsWith('view:') || r.to.startsWith('view:')), 'Normalized data contains no invented root/date legal relations');
 api.setOptions({ showVersions: true });
 const versionGraph = api.graphModel();
-check(versionGraph.nodes.length === 36 && versionGraph.edges.length === 40, 'Version view includes all 16 retained historical versions');
+check(versionGraph.nodes.filter(item=>!item.virtual).length === dataset.documents.length+dataset.provisions.length+dataset.versions.length, 'Version view includes all retained historical versions and source nodes');
 check(exactLegalEndpoints(versionGraph), 'Version view retains every exact normalized relation endpoint');
 check(versionGraph.edges.filter(e => persistedRelations.has(e.id)).length === 36, 'Version view renders all 36 normalized relations');
 api.setOptions({ showVersions: false });

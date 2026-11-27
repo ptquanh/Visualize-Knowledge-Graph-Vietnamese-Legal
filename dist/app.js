@@ -2,13 +2,13 @@
   'use strict';
   const STORAGE_KEY = 'legal-kg-mvp-dataset-v1';
   const VIEW_ROOT = 'view:central', VIEW_TIME = 'view:time';
-  const MAX_DISPLAY_NODES = 150;
+  const MAX_DISPLAY_NODES = 250;
   const $ = id => document.getElementById(id);
   const arrays = ['documents','provisions','versions','relations','effects','sources','evidence','assertions'];
-  const colors = {scope:'#9a5967',time:'#7957ac',document:'#4f79ad',article:'#278e84',clause:'#7d9e49',point:'#bf913c',version:'#9c85bf'};
+  const colors = {root:'#283b43',jurisdiction:'#536f91',scope:'#9a5967',issuer:'#9f7f4c','document-type':'#7c699f',time:'#b77b38',document:'#287e83',part:'#7d60a8',chapter:'#6d7ca3',section:'#448d8d',subsection:'#559d8f',article:'#79529d',clause:'#79529d',point:'#79529d',paragraph:'#8b9f67',appendix:'#a3718b',version:'#a684b9'};
   const radii = {scope:12,time:9,document:10,article:6.5,clause:6,point:5.5,version:4.5};
-  const kindLabels = {scope:'Phạm vi tra cứu',time:'Ngày tra cứu',document:'Văn bản',article:'Điều',clause:'Khoản',point:'Điểm',version:'Phiên bản'};
-  const state = {layout:'graph',date:'2025-07-01',selectedId:null,versionId:null,relationId:null,panel:null,query:'',imported:false,showComponents:true,showVersions:false,showAmendments:true,showRepeals:true,showConsolidations:true};
+  const kindLabels = {root:'Hệ thống',jurisdiction:'Phạm vi',issuer:'Cơ quan',documentType:'Loại văn bản',scope:'Phạm vi tra cứu',time:'Ngày tra cứu',document:'Văn bản',part:'Phần',chapter:'Chương',section:'Mục',subsection:'Tiểu mục',article:'Điều',clause:'Khoản',point:'Điểm',paragraph:'Đoạn',appendix:'Phụ lục',form:'Biểu mẫu',table:'Bảng',version:'Phiên bản'};
+  const state = {layout:'graph',view:'data',date:'2025-07-01',documentId:'',detail:'all',maxNodes:MAX_DISPLAY_NODES,showMetadata:false,selectedId:null,versionId:null,relationId:null,panel:null,query:'',imported:false,showComponents:true,showVersions:false,showAmendments:true,showRepeals:true,showConsolidations:true};
   let data, original, maps, graph, forceGraph, treeGraph, toastTimer, messageTimer, currentModel;
   const text = (value,fallback='') => value == null ? fallback : String(value);
   const dateValid = value => typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value+'T00:00:00Z')) && new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
@@ -46,10 +46,40 @@
     clearTimeout(toastTimer);$('toast').textContent=message;$('toast').hidden=false;
     toastTimer=setTimeout(()=>{$('toast').hidden=true;},3800);
   }
+  function emitChange() {
+    if(typeof document.dispatchEvent==='function'&&typeof CustomEvent==='function')document.dispatchEvent(new CustomEvent('legalgraph:change',{detail:{state:{...state},counts:{documents:data?.documents.length||0,provisions:data?.provisions.length||0}}}));
+  }
+  function persistData() {
+    state.imported=true;
+    try {localStorage.setItem(STORAGE_KEY,JSON.stringify(data));return true;}
+    catch {showMessage('Dữ liệu đang dùng trong phiên này; bộ nhớ trình duyệt đã đầy. Hãy xuất JSON để lưu lại.',true);return false;}
+  }
+  function setView(view) {
+    if(!['data','schema'].includes(view))return;
+    closeInspector();state.view=view;state.query='';$('graph-search').value='';hideSearch();
+    updateLayoutControls();renderGraph();requestAnimationFrame(()=>graph.fit());
+  }
+  function setMetadataVisible(value) {
+    state.showMetadata=!!value;$('show-metadata').checked=state.showMetadata;
+    renderGraph();renderInspector();
+  }
+  function setDocumentFilter(id) {
+    if(id&&!maps.documents.has(id))return;
+    closeInspector();state.documentId=id||'';state.view='data';
+    $('document-filter').value=state.documentId;updateLayoutControls();renderGraph();graph.fit();
+  }
+  function setStructureDepth(value) {
+    if(!['all','article','structure'].includes(value))return;
+    state.detail=value;closeInspector();renderGraph();graph.fit();
+  }
+  function setNodeLimit(value) {
+    if(![250,500,1000].includes(Number(value)))return;
+    state.maxNodes=Number(value);renderGraph();graph.fit();
+  }
 
   function validate(candidate) {
     if(!candidate || typeof candidate!=='object' || Array.isArray(candidate)) throw new Error('Tệp phải chứa một đối tượng dữ liệu JSON.');
-    if(candidate.schemaVersion!=='1.0') throw new Error('Phiên bản dữ liệu cần là schemaVersion: "1.0".');
+    if(typeof candidate.schemaVersion!=='string'||! /^[12]\.\d+(?:\.\d+)?$/.test(candidate.schemaVersion)) throw new Error('Phiên bản dữ liệu cần schemaVersion 1.x hoặc 2.x với các tập thực thể được hỗ trợ.');
     if(!candidate.dataset || typeof candidate.dataset!=='object') throw new Error('Thiếu thông tin dataset.');
     if(!Array.isArray(candidate.documents) || !candidate.documents.length) throw new Error('Bộ dữ liệu cần có ít nhất một văn bản.');
     const clean=JSON.parse(JSON.stringify(candidate));
@@ -62,15 +92,23 @@
     if(clean.dataset.defaultAsOf)checkDate(clean.dataset.defaultAsOf,'dataset.defaultAsOf');
     clean.provisions.forEach(p=>{check(p.documentId,'documents','Thành phần');if(!p.documentId)throw new Error('Thành phần cần documentId.');check(p.parentId,'provisions','Thành phần cha');});
     const provisions=new Map(clean.provisions.map(p=>[p.id,p]));
-    clean.provisions.forEach(p=>{const visited=new Set([p.id]);let parent=provisions.get(p.parentId);while(parent){if(visited.has(parent.id))throw new Error('Cấu trúc thành phần có vòng lặp.');if(parent.documentId!==p.documentId)throw new Error('Thành phần cha phải thuộc cùng văn bản.');visited.add(parent.id);parent=provisions.get(parent.parentId);}});
-    clean.versions.forEach(v=>{check(v.provisionId,'provisions','Phiên bản');if(!v.provisionId)throw new Error('Phiên bản cần provisionId.');['validFrom','validTo'].forEach(k=>{if(v[k]!=null && v[k]!=='' && !dateValid(v[k]))throw new Error('Mốc ngày không hợp lệ trong '+v.id);});if(v.validFrom && v.validTo && v.validFrom>=v.validTo)throw new Error('Khoảng phiên bản cần có ngày bắt đầu trước ngày kết thúc.');if(v.contentKind && !['official_excerpt','normalized_summary'].includes(v.contentKind))throw new Error('contentKind chưa được hỗ trợ: '+v.contentKind);});
+    const completedParents=new Set();
+    clean.provisions.forEach(p=>{const visited=new Set();let parent=p;while(parent&&!completedParents.has(parent.id)){if(visited.has(parent.id))throw new Error('Cấu trúc thành phần có vòng lặp.');if(parent.documentId!==p.documentId)throw new Error('Thành phần cha phải thuộc cùng văn bản.');visited.add(parent.id);parent=provisions.get(parent.parentId);}visited.forEach(id=>completedParents.add(id));});
+    clean.versions.forEach(v=>{const owner=v.entityId||v.provisionId||v.documentId;if(!owner||(!byType.provisions.has(owner)&&!byType.documents.has(owner)))throw new Error('Phiên bản cần tham chiếu văn bản hoặc thành phần tồn tại.');if(v.provisionId)check(v.provisionId,'provisions','Phiên bản');if(v.documentId)check(v.documentId,'documents','Phiên bản');['validFrom','validTo'].forEach(k=>{if(v[k]!=null && v[k]!=='' && !dateValid(v[k]))throw new Error('Mốc ngày không hợp lệ trong '+v.id);});if(v.validFrom && v.validTo && v.validFrom>=v.validTo)throw new Error('Khoảng phiên bản cần có ngày bắt đầu trước ngày kết thúc.');if(v.contentKind && !['official_excerpt','source_excerpt','normalized_summary'].includes(v.contentKind))throw new Error('contentKind chưa được hỗ trợ: '+v.contentKind);});
     clean.relations.forEach(r=>{if(!ids.has(r.from)||!ids.has(r.to))throw new Error('Quan hệ '+r.id+' tham chiếu nút không tồn tại.');checkDate(r.effectiveDate,r.id+' · effectiveDate');checkDate(r.authenticatedDate,r.id+' · authenticatedDate');});
     clean.effects.forEach(e=>{check(e.sourceDocumentId,'documents','Tác động');check(e.targetDocumentId,'documents','Tác động');check(e.sourceProvisionId,'provisions','Tác động');check(e.targetProvisionId,'provisions','Tác động');checkDate(e.effectiveDate,e.id+' · effectiveDate');});
     clean.evidence.forEach(e=>{if(!e.sourceId)throw new Error('Bằng chứng '+e.id+' cần sourceId.');check(e.sourceId,'sources','Bằng chứng');});
     clean.assertions.forEach(a=>{if(!a.subjectId||!ids.has(a.subjectId))throw new Error('Khẳng định '+a.id+' có chủ thể không tồn tại.');if(a.objectId!=null&&a.objectId!==''&&!ids.has(a.objectId))throw new Error('Khẳng định '+a.id+' có đối tượng không tồn tại.');});
     clean.sources.forEach(source=>{check(source.documentId,'documents','Nguồn văn bản');if(source.url && !safeUrl(source.url))throw new Error('URL nguồn chỉ hỗ trợ HTTP hoặc HTTPS.');if(source.localUrl && !safeUrl(source.localUrl))throw new Error('Đường dẫn bản nguồn không hợp lệ.');});
     arrays.forEach(name=>clean[name].forEach(item=>{['sourceIds','evidenceIds'].forEach(key=>{if(item[key]!=null&&!Array.isArray(item[key]))throw new Error(key+' phải là danh sách ID.');});(item.sourceIds||[]).forEach(id=>check(id,'sources','Nguồn'));(item.evidenceIds||[]).forEach(id=>check(id,'evidence','Bằng chứng'));}));
-    return clean;
+    arrays.forEach(name=>clean[name].forEach(item=>{
+      ['validFrom','validTo'].forEach(key=>checkDate(item[key],item.id+' · '+key));
+      if(item.validFrom&&item.validTo&&item.validFrom>=item.validTo)throw new Error('Khoảng hiệu lực không hợp lệ: '+item.id);
+      ['recordedFrom','recordedTo'].forEach(key=>{const value=item[key];if(value!=null&&value!==''&&!dateValid(value)&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)||!dateValid(value.slice(0,10))||!Number.isFinite(Date.parse(value))))throw new Error('Mốc ghi nhận cần ngày ISO hoặc thời điểm có múi giờ: '+item.id);});
+      if(item.recordedFrom&&item.recordedTo&&Date.parse(item.recordedFrom)>=Date.parse(item.recordedTo))throw new Error('Khoảng ghi nhận không hợp lệ: '+item.id);
+      if(item.metadata!=null){if(typeof item.metadata!=='object'||Array.isArray(item.metadata))throw new Error('metadata phải là đối tượng.');['name','description'].forEach(key=>{if(item.metadata[key]!=null&&(typeof item.metadata[key]!=='string'||item.metadata[key].length>20000))throw new Error('Thông tin node không hợp lệ: '+key);});['aliases','tags'].forEach(key=>{if(item.metadata[key]!=null&&(!Array.isArray(item.metadata[key])||item.metadata[key].some(x=>typeof x!=='string')))throw new Error('metadata.'+key+' phải là danh sách chuỗi.');});}
+    }));
+    return window.LegalKGModel?window.LegalKGModel.normalizeDataset(clean):clean;
   }
 
 
@@ -98,22 +136,24 @@
     return data.provisions.filter(p=>p.documentId===docId).sort((a,b)=>(Number(a.order)||0)-(Number(b.order)||0)||text(a.label).localeCompare(text(b.label),'vi',{numeric:true}));
   }
   function versionsFor(provisionId) {
-    return data.versions.filter(v=>v.provisionId===provisionId).sort((a,b)=>text(a.validFrom).localeCompare(text(b.validFrom)));
+    return data.versions.filter(v=>(v.entityId||v.provisionId||v.documentId)===provisionId).sort((a,b)=>text(a.validFrom).localeCompare(text(b.validFrom)));
   }
   function versionAt(provisionId,date=state.date) {
-    return versionsFor(provisionId).filter(v=>v.validFrom&&v.validFrom<=date&&(!v.validTo||date<v.validTo)).at(-1)||null;
+    const matches=versionsFor(provisionId).filter(v=>v.validFrom&&v.validFrom<=date&&(!v.validTo||date<v.validTo));
+    return matches.length===1?matches[0]:null;
   }
   function documentOf(id) {
     if(maps.documents.has(id))return maps.documents.get(id);
     const provision=maps.provisions.get(id);if(provision)return maps.documents.get(provision.documentId);
-    const version=maps.versions.get(id);if(version)return documentOf(version.provisionId);
+    const version=maps.versions.get(id);if(version)return documentOf(version.entityId||version.provisionId||version.documentId);
     return null;
   }
   function entityLabel(id) {
-    if(id===VIEW_ROOT)return 'Trung ương';
+    const viewNode=currentModel?.nodes.find(item=>item.id===id);if(viewNode?.virtual)return viewNode.label;
+    if(id===VIEW_ROOT)return 'Pháp luật Việt Nam';
     if(id===VIEW_TIME)return 'Tại '+dateLabel(state.date);
     const entity=maps.all.get(id);if(!entity)return text(id);
-    if(entity.entityType==='versions')return (maps.provisions.get(entity.provisionId)?.label||'Phiên bản')+' · từ '+dateLabel(entity.validFrom);
+    if(entity.entityType==='versions')return (maps.provisions.get(entity.provisionId)?.label||maps.documents.get(entity.entityId||entity.documentId)?.number||'Phiên bản')+' · '+(entity.validFrom?'từ '+dateLabel(entity.validFrom):'mốc chưa xác định');
     return entity.number||entity.label||entity.title||id;
   }
   function isConsolidated(doc) {
@@ -150,52 +190,45 @@
     return versionAt(version.provisionId,date)?.id===version.id?'active':'unknown';
   }
 
-  // The two view nodes and their links are deliberately absent from data and JSON exports.
+  // Navigation groups belong to the projection, never to exported legal facts.
   function graphModel() {
-    const nodes=[
-      {id:VIEW_ROOT,label:'Trung ương',kind:'scope',group:'scope',color:colors.scope,radius:radii.scope,status:'active'},
-      {id:VIEW_TIME,label:'Tại '+dateLabel(state.date),kind:'time',group:'scope',color:colors.time,radius:radii.time,status:'active'}
-    ];
-    data.documents.forEach(doc=>nodes.push({id:doc.id,label:doc.number||doc.title,subtitle:doc.title,kind:'document',group:doc.id,color:colors.document,radius:radii.document,status:statusFor(doc).kind}));
-    if(state.showComponents||state.showVersions)data.provisions.forEach(provision=>{
-      const kind=['article','clause','point'].includes(provision.kind)?provision.kind:'article';
-      nodes.push({id:provision.id,label:provision.label||provision.title,kind,group:provision.documentId,color:colors[kind],radius:radii[kind],status:provisionStatus(provision).kind});
-    });
-    if(state.showVersions)data.versions.forEach(version=>nodes.push({id:version.id,label:'Từ '+dateLabel(version.validFrom),subtitle:maps.provisions.get(version.provisionId)?.label,kind:'version',group:documentOf(version.id)?.id,color:colors.version,radius:radii.version,status:versionStatus(version)}));
-    const totalNodes=nodes.length;
-    let visibleNodes=nodes.slice(0,MAX_DISPLAY_NODES);
-    if(state.selectedId&&!visibleNodes.some(n=>n.id===state.selectedId)){
-      const selected=nodes.find(n=>n.id===state.selectedId);
-      if(selected)visibleNodes=[...visibleNodes.slice(0,MAX_DISPLAY_NODES-1),selected];
+    const model=window.LegalKGModel;
+    if(!model)throw new Error('Chưa nạp được mô hình knowledge graph.');
+    if(state.view==='schema'){
+      const projection=model.ontologyProjection();
+      projection.showMetadata=state.showMetadata;
+      projection.selectedId=state.selectedId;
+      projection.totalNodes=projection.totalNodes||projection.nodes.length;
+      return projection;
     }
-    const ids=new Set(visibleNodes.map(n=>n.id));
-    const edges=[{id:'view:scope-time',from:VIEW_ROOT,to:VIEW_TIME,type:'VIEW_CONTEXT',label:'NGÀY TRA CỨU',color:'#c9b7cb',dashed:true,active:true}];
-    data.documents.filter(doc=>ids.has(doc.id)).forEach(doc=>edges.push({id:'view:time-'+doc.id,from:VIEW_TIME,to:doc.id,type:'VIEW_CONTEXT',label:isConsolidated(doc)?'BẢN HỢP NHẤT':'VĂN BẢN',color:'#c9c2d0',dashed:true,active:statusFor(doc).kind!=='future'}));
-    data.relations.forEach(relation=>{
-      if(!ids.has(relation.from)||!ids.has(relation.to))return;
-      if(relation.type==='HAS_VERSION'&&!state.showVersions)return;
-      if(relation.type==='AMENDS'&&!state.showAmendments)return;
-      if(relation.type==='REPEALS'&&!state.showRepeals)return;
-      if(['CONSOLIDATES','INCORPORATES_AMENDMENT_FROM'].includes(relation.type)&&!state.showConsolidations)return;
-      const consolidated=['CONSOLIDATES','INCORPORATES_AMENDMENT_FROM'].includes(relation.type);
-      const boundary=consolidated?(relation.authenticatedDate||documentOf(relation.from)?.authenticatedDate):relation.effectiveDate;
-      const active=!boundary||boundary<=state.date;
-      const labels={HAS_PART:'CÓ THÀNH PHẦN',HAS_VERSION:'CÓ PHIÊN BẢN',AMENDS:'SỬA ĐỔI',REPEALS:'BÃI BỎ',CONSOLIDATES:'HỢP NHẤT',INCORPORATES_AMENDMENT_FROM:'GHI NHẬN SỬA ĐỔI'};
-      edges.push({...relation,label:labels[relation.type]||relation.label||relation.type,active,dashed:!active});
+    const relationTypes=[...new Set(data.relations.map(r=>r.type))].filter(type=>
+      !(type==='AMENDS'&&!state.showAmendments)&&!(type==='REPEALS'&&!state.showRepeals)&&
+      !(['CONSOLIDATES','INCORPORATES_AMENDMENT_FROM'].includes(type)&&!state.showConsolidations));
+    const structuralKinds=['part','chapter','section','subsection','appendix','preamble','form','table'];
+    const provisionKinds=state.detail==='all'?undefined:state.detail==='article'?[...structuralKinds,'article']:structuralKinds;
+    const projection=model.buildProjection(data,{date:state.date,documentId:state.documentId||null,showComponents:state.showComponents,showVersions:state.showVersions,selectedId:state.selectedId,maxNodes:state.maxNodes,provisionKinds,relationTypes,showMetadata:state.showMetadata});
+    projection.showMetadata=state.showMetadata;
+    projection.nodes.forEach(item=>{
+      if(maps.documents.has(item.id))item.status=statusFor(maps.documents.get(item.id)).kind;
+      else if(maps.provisions.has(item.id))item.status=provisionStatus(maps.provisions.get(item.id)).kind;
+      else if(maps.versions.has(item.id))item.status=versionStatus(maps.versions.get(item.id));
     });
-    return {nodes:visibleNodes,edges,selectedId:state.selectedId,totalNodes,truncated:totalNodes>visibleNodes.length};
+    return projection;
   }
   function renderGraph() {
     if(!data||!graph)return;
     currentModel=graphModel();
     graph.setData(currentModel);
-    $('graph-counter').textContent=state.layout==='tree'?'Cấu trúc phân cấp · '+currentModel.nodes.length+' nút trong bộ lọc':currentModel.nodes.length+' nút · '+currentModel.edges.length+' liên kết';
+    $('graph-counter').textContent=(state.view==='schema'?'Mô hình KG · ':'')+currentModel.nodes.length+' nút · '+currentModel.edges.length+' liên kết'+(currentModel.truncated?' · '+currentModel.totalNodes+' nút trong bộ lọc':'');
     $('dataset-counter').textContent=data.documents.length+' văn bản · '+data.provisions.length+' thành phần';
     $('date-display').textContent='Tại '+dateLabel(state.date);
     $('versions-legend').hidden=!state.showVersions;
     $('graph-hint').hidden=!!state.panel;
     $('graph-empty').hidden=true;
-    if(currentModel.truncated)showMessage('Đang vẽ '+MAX_DISPLAY_NODES+' / '+currentModel.totalNodes+' nút. Tìm kiếm để mở nút khác; tệp xuất vẫn giữ toàn bộ dữ liệu.');
+    $('view-context-label').textContent=state.view==='schema'?'MÔ HÌNH KNOWLEDGE GRAPH':'DỮ LIỆU ĐÃ NẠP';
+    $('scope-note').textContent=state.view==='schema'?'Các lớp và quan hệ của mô hình · Chọn một lớp để khám phá':'Cấu trúc mở cho mọi loại văn bản · Phạm vi dữ liệu được ghi riêng';
+    if(currentModel.truncated)showMessage('Đang vẽ '+currentModel.nodes.length+' / '+currentModel.totalNodes+' nút. Chọn một văn bản hoặc tìm kiếm để mở đúng nhánh; bản xuất giữ toàn bộ dữ liệu.');
+    emitChange();
   }
   function updateLayoutControls() {
     const isTree=state.layout==='tree';
@@ -205,15 +238,16 @@
     $('layout-toggle').setAttribute('aria-label',isTree?'Chuyển sang dạng graph':'Chuyển sang dạng cây phân cấp');
     $('layout-toggle').classList.toggle('is-active',isTree);
     $('layout-toggle-label').textContent=isTree?'Dạng graph':'Dạng cây';
-    $('graph-legend').hidden=isTree;
+    $('graph-legend').hidden=isTree||state.view==='schema';
+    $('tree-note').textContent=state.view==='schema'?'Cấu trúc mô hình · Chọn lớp để xem định nghĩa và quan hệ':'Cấu trúc phân cấp · Xem quan hệ pháp lý trong chi tiết nút';
     $('tree-note').hidden=!isTree;
     $('tree-expand-all').hidden=!isTree;
     $('tree-collapse-all').hidden=!isTree;
-    $('relation-menu').hidden=isTree;
+    $('relation-menu').hidden=isTree||state.view==='schema';
     $('relation-menu').open=false;
     const hint=$('graph-hint');
-    hint.querySelector('strong').textContent=isTree?'Cây văn bản pháp luật':'Khám phá từ Trung ương';
-    hint.querySelector('span').textContent=isTree?'Bấm thẻ để xem chi tiết. Dùng + / − trên thẻ để mở hoặc thu nhánh.':'Chọn một nút để xem nội dung và căn cứ. Kéo nút để sắp xếp.';
+    hint.querySelector('strong').textContent=state.view==='schema'?'Mô hình knowledge graph':isTree?'Cây pháp luật Việt Nam':'Khám phá pháp luật Việt Nam';
+    hint.querySelector('span').textContent=state.view==='schema'?'Các lớp dữ liệu và quan hệ. Bật Thông tin node để đọc định nghĩa.':isTree?'Dùng + / − để mở nhánh. Bật Thông tin node để xem mô tả.':'Chọn nút để xem nội dung. Bật Thông tin node để xem cấu trúc.';
     $('canvas-help').textContent=isTree?'Mở nhánh bằng + · Cuộn để phóng to · Kéo nền để di chuyển':'Cuộn để phóng to · Kéo nền để di chuyển';
     document.querySelector('.skip-link').href=isTree?'#tree-canvas':'#graph-canvas';
     document.title=isTree?'Pháp luật Graph · Cây phân cấp':'Pháp luật Graph · Khám phá quan hệ';
@@ -240,11 +274,16 @@
   }
   function selectNode(id,focus=false) {
     if(!id){closeInspector();return;}
-    if(![VIEW_ROOT,VIEW_TIME].includes(id)&&!maps.all.has(id))return;
+    if(![VIEW_ROOT,VIEW_TIME].includes(id)&&!maps.all.has(id)&&!currentModel?.nodes.some(item=>item.id===id))return;
+    let projectionChanged=false;
+    if(maps.all.has(id)&&state.view==='schema'){state.view='data';projectionChanged=true;updateLayoutControls();}
+    const owner=documentOf(id);
+    if(owner&&state.documentId&&owner.id!==state.documentId){state.documentId=owner.id;$('document-filter').value=owner.id;projectionChanged=true;}
     state.selectedId=id;state.versionId=maps.versions.has(id)?id:null;state.relationId=null;state.panel='node';
-    if(maps.provisions.has(id)&&!state.showComponents){state.showComponents=true;$('show-components').checked=true;renderGraph();}
-    if(maps.versions.has(id)&&!state.showVersions){state.showVersions=true;$('show-versions').checked=true;renderGraph();}
-    if(currentModel?.truncated&&!currentModel.nodes.some(item=>item.id===id))renderGraph();
+    if(maps.provisions.has(id)&&!state.showComponents){state.showComponents=true;$('show-components').checked=true;projectionChanged=true;}
+    if(maps.versions.has(id)&&!state.showVersions){state.showVersions=true;$('show-versions').checked=true;projectionChanged=true;}
+    if(projectionChanged||!currentModel?.nodes.some(item=>item.id===id))renderGraph();
+    else currentModel.selectedId=id;
     graph.select(id);renderInspector();
     if(focus)requestAnimationFrame(()=>graph.focus(id));
   }
@@ -268,6 +307,44 @@
     entries.filter(([,value])=>value).forEach(([label,value])=>dl.append(node('dt','',label),node('dd','',value)));
     if(dl.children.length)box.append(dl);
   }
+  function appendReviewBadge(box,item) {
+    const review=item?.metadata?.reviewStatus||item?.reviewStatus;
+    if(['unreviewed','draft','needs_review'].includes(review))box.append(node('p','review-badge','Trích xuất tự động · Chưa kiểm duyệt'));
+  }
+  function appendMetadata(box,id) {
+    if(!state.showMetadata)return;
+    const info=window.LegalKGModel.metadataFor(id,data,{date:state.date});
+    if(!info)return;
+    const section=node('section','node-metadata');section.setAttribute('aria-label','Thông tin node');
+    section.append(node('h2','','Thông tin node'));
+    appendFacts(section,[['Tên node',info.name],['Lớp / kiểu',info.typeLabel||info.type],['Định danh',id],['Trạng thái',info.virtual?'Lớp mô hình / nhóm điều hướng':info.reviewStatus],['Tên khác',(info.aliases||[]).join(', ')],['Nhãn',(info.tags||[]).join(', ')]]);
+    if(info.description)section.append(node('p','metadata-value',info.description));
+    if(info.virtual)section.append(node('p','small-note',info.schema?'Lớp của mô hình. Sơ đồ này giải thích schema; không phải một văn bản pháp luật.':'Nhóm điều hướng được tạo từ thuộc tính của văn bản. Nhóm này không được xuất thành một quan hệ pháp lý.'));
+    if(info.fields?.length)section.append(node('p','data-id','Thuộc tính: '+info.fields.map(value=>typeof value==='string'?value:JSON.stringify(value)).join(' · ')));
+    if(info.temporal){
+      const t=info.temporal, interval=(from,to)=>'['+(from||'?')+', '+(to||'?')+')';
+      appendFacts(section,[['Thời gian pháp lý',interval(t.validFrom,t.validTo)],['Thời gian ghi nhận',interval(t.recordedFrom,t.recordedTo)],['Nguồn / bằng chứng',(info.sourceIds?.length||0)+' / '+(info.evidenceIds?.length||0)]]);
+      section.append(node('p','small-note','? là mốc chưa xác định. Thời gian ghi nhận cho biết khi nào dữ liệu được ghi vào hệ thống; ngày này không quyết định hiệu lực pháp lý.'));
+    }
+    if(!info.virtual){
+      const details=node('details','metadata-editor'),summary=node('summary','','Sửa tên và mô tả cho lab'),form=node('form');
+      const nameLabel=node('label','metadata-field','Tên node'),nameInput=node('input');nameInput.type='text';nameInput.value=info.name||'';nameInput.maxLength=200;nameInput.required=true;nameLabel.append(nameInput);
+      const descLabel=node('label','metadata-field','Mô tả node'),descInput=node('textarea');descInput.value=info.description||'';descInput.rows=4;descInput.maxLength=4000;descLabel.append(descInput);
+      const save=node('button','tool-button button-accent','Lưu thông tin node');save.type='submit';
+      form.append(nameLabel,descLabel,save);form.addEventListener('submit',event=>{event.preventDefault();try{updateNodeMetadata(id,{name:nameInput.value,description:descInput.value});}catch(error){showMessage(error.message,true);}});
+      details.append(summary,form);section.append(details);
+    }
+    box.append(section);
+  }
+  function updateNodeMetadata(id,patch) {
+    const record=maps.all.get(id);if(!record)throw new Error('Chọn một node dữ liệu để chỉnh sửa.');
+    const target=data[record.entityType].find(item=>item.id===id),name=text(patch.name).trim(),description=text(patch.description).trim();
+    if(!name||name.length>200||description.length>4000)throw new Error('Tên node cần 1–200 ký tự; mô tả tối đa 4.000 ký tự.');
+    const at=new Date().toISOString(),before={...target.metadata};
+    target.metadata={...target.metadata,name,description,updatedAt:at};
+    data.dataset.annotationHistory=[...(data.dataset.annotationHistory||[]),{entityId:id,recordedAt:at,before,after:{...target.metadata}}];
+    window.LegalKGModel.invalidate(data);rebuildMaps();persistData();renderGraph();renderInspector();toast('Đã lưu chú thích node trên trình duyệt này. Xuất JSON để chia sẻ.');
+  }
   function appendSourceLinks(box,item,page) {
     const source=primarySource(item)||primarySource(documentOf(item?.id));
     if(!source)return;
@@ -286,6 +363,8 @@
       entry.append(node('div','evidence-locator',item.locator||source?.title||'Căn cứ đã nạp'));
       if(item.quote)entry.append(node('blockquote','',item.quote));
       if(item.summary)entry.append(node('p','',item.summary));
+      if(state.showMetadata&&item.sourceSpan){const span=item.sourceSpan;entry.append(node('div','source-meta','Vị trí nguồn: dòng '+span.lineStart+'–'+span.lineEnd+' · ký tự ['+span.start+', '+span.end+')'));
+        if(source?.extractedText){const excerpt=node('details','source-excerpt'),summary=node('summary','','Xem đoạn nguồn tại vị trí này');excerpt.append(summary,node('p','',source.extractedText.slice(span.start,Math.min(span.end,span.start+4000))));if(span.end-span.start>4000)excerpt.append(node('p','small-note','Đang xem 4.000 ký tự đầu; toàn bộ ảnh nguồn được giữ trong JSON.'));entry.append(excerpt);}}
       const links=node('div','source-links');
       if(source?.url)links.append(link('Xem nguồn ↗',source.url));
       if(source?.localUrl)links.append(link('PDF'+(item.pdfPage?' · tr. '+item.pdfPage:'')+' ↗',pdfUrl(source,item.pdfPage)));
@@ -297,7 +376,7 @@
   function relatedRelations(id) {
     const ids=new Set([id]);
     if(maps.documents.has(id))provisionsFor(id).forEach(p=>ids.add(p.id));
-    const version=maps.versions.get(id);if(version)ids.add(version.provisionId);
+    const version=maps.versions.get(id);if(version)ids.add(version.entityId||version.provisionId||version.documentId);
     return data.relations.filter(r=>!['HAS_PART','HAS_VERSION'].includes(r.type)&&(ids.has(r.from)||ids.has(r.to)));
   }
   function appendRelations(box,id) {
@@ -329,23 +408,21 @@
     box.append(tree);
   }
   function renderViewNode(box,id) {
-    const root=id===VIEW_ROOT;
-    box.append(kindLine(root?'scope':'time'),node('h1','',root?'Trung ương':'Tại '+dateLabel(state.date)));
-    box.append(node('p','node-summary',root?'Điểm bắt đầu để khám phá các văn bản do cơ quan trung ương ban hành trong bộ dữ liệu này.':'Ngày tra cứu dùng để chọn phiên bản nội dung và đánh dấu các mốc hiệu lực, sửa đổi, bãi bỏ đã được đối chiếu.'));
-    box.append(node('p','small-note','Nút phạm vi, nút ngày và các liên kết ngữ cảnh đến văn bản phục vụ việc tra cứu. Chúng không phải quan hệ pháp lý và không được thêm vào JSON xuất.'));
-    if(!root){
-      const shortcuts=node('div','date-shortcuts');
-      shortcuts.append(button('30/06/2025',()=>setDate('2025-06-30')),button('01/07/2025',()=>setDate('2025-07-01')));
-      box.append(shortcuts,node('p','small-note','Thử hai mốc để xem thay đổi tại điểm a khoản 4 Điều 42 và các thành phần bị bãi bỏ.'));
+    const item=currentModel?.nodes.find(value=>value.id===id),info=window.LegalKGModel.metadataFor(id,data,{date:state.date});
+    box.append(kindLine(item?.kind,info?.typeLabel||kindLabels[item?.kind]||'Nhóm điều hướng'),node('h1','',item?.label||info?.name||'Pháp luật Việt Nam'));
+    if(!state.showMetadata)box.append(node('p','small-note','Bật Thông tin node ở thanh công cụ để xem tên, mô tả, thuộc tính và vai trò trong knowledge graph.'));
+    appendMetadata(box,id);
+    const edges=(currentModel?.edges||[]).filter(edge=>edge.from===id||state.view==='schema'&&edge.to===id);
+    if(edges.length){
+      box.append(node('h2','',state.view==='schema'?'Các quan hệ của lớp':'Các nhánh đang hiển thị'));
+      const list=node('div','mini-tree');
+      edges.forEach(edge=>{const target=edge.from===id?edge.to:edge.from;list.append(button((state.view==='schema'?edge.label+' · ':'')+entityLabel(target),()=>selectNode(target,true)));});box.append(list);
     }
-    box.append(node('h2','','Văn bản đã nạp'));
-    const list=node('div','mini-tree');
-    data.documents.forEach(doc=>list.append(button(doc.number+' · '+doc.title,()=>selectNode(doc.id,true),'text-action')));
-    box.append(list,node('p','small-note',data.dataset.coverageNote));
+    if(state.view!=='schema')box.append(node('p','small-note',data.dataset.coverageNote));
   }
   function renderDocument(box,doc) {
     box.append(kindLine('document',isConsolidated(doc)?'Văn bản hợp nhất':'Văn bản'),node('h1','',doc.number),node('p','node-subtitle',doc.title));
-    appendStatus(box,statusFor(doc));
+    appendReviewBadge(box,doc);appendMetadata(box,doc.id);appendStatus(box,statusFor(doc));
     appendFacts(box,[
       ['Cơ quan',doc.issuer],
       ['Ban hành',doc.issuedDate?dateLabel(doc.issuedDate):null],
@@ -358,7 +435,15 @@
     appendChildren(box,doc.id);
     if(!provisionsFor(doc.id).length)box.append(node('p','small-note','MVP đã nạp thông tin văn bản và quan hệ hợp nhất. Chưa nạp cấu trúc điều khoản của bản hợp nhất này.'));
     appendRelations(box,doc.id);
-    box.append(node('p','small-note',data.dataset.coverageNote),node('p','data-id',doc.id));
+    box.append(node('p','small-note',data.dataset.coverageNote));
+  }
+  function renderDocumentVersion(box,version) {
+    const owner=documentOf(version.id);
+    box.append(kindLine('version'),node('h1','','Ảnh nội dung văn bản'));
+    if(owner)box.append(button((owner.number||'')+' · '+owner.title,()=>selectNode(owner.id,true)));
+    appendReviewBadge(box,version);appendMetadata(box,version.id);
+    box.append(node('div','content-caption','Nội dung từ nguồn'),node('p','node-summary',version.text||version.summary||'Chưa có nội dung văn bản.'));
+    appendSourceLinks(box,version);appendEvidence(box,version.evidenceIds);
   }
   function renderProvision(box,provision,explicitVersion=null) {
     const doc=documentOf(provision.id),versions=versionsFor(provision.id),active=versionAt(provision.id);
@@ -366,6 +451,7 @@
     box.append(kindLine(explicitVersion?'version':provision.kind,explicitVersion?'Phiên bản nội dung':undefined),node('h1','',provision.label||provision.title));
     if(provision.title)box.append(node('p','node-subtitle',provision.title));
     if(doc)box.append(button(doc.number+' · '+doc.title,()=>selectNode(doc.id,true)));
+    appendReviewBadge(box,version||provision);appendMetadata(box,explicitVersion?explicitVersion.id:provision.id);
     const repeal=repealAt(provision.id),status=provisionStatus(provision);
     const detail=repeal?'Theo căn cứ đã nạp · Đang xem nội dung trước bãi bỏ':'Theo dữ liệu đã nạp · Tại '+dateLabel(state.date);
     box.append(node('hr','inspector-divider'));appendStatus(box,status,detail);
@@ -387,16 +473,17 @@
       if(active&&version.id!==active.id)box.append(node('p','small-note','Đang xem phiên bản khác với ngày tra cứu.'));
       else if(!active&&!repeal)box.append(node('p','small-note','Chưa có phiên bản được xác định tại ngày tra cứu. Nội dung dưới đây chỉ để đối chiếu.'));
     }
-    const official=version?.contentKind==='official_excerpt';
-    box.append(node('div','content-caption',official?'Trích đoạn nguồn chính thức':'Tóm tắt chuẩn hóa'));
-    box.append(node('p','node-summary',version?.text||version?.summary||provision.summary||'Thành phần cấu trúc. Chọn một thành phần con để xem nội dung đã nạp.'));
+    const official=['official_excerpt','source_excerpt'].includes(version?.contentKind);
+    const draft=(version?.metadata?.reviewStatus||version?.reviewStatus)==='unreviewed';
+    box.append(node('div','content-caption',draft?'Trích xuất từ nguồn · Chờ đối chiếu':official?'Trích đoạn nguồn chính thức':'Tóm tắt chuẩn hóa'));
+    box.append(node('p','node-summary',version?.text||version?.summary||provision.text||provision.summary||'Thành phần cấu trúc. Chọn một thành phần con để xem nội dung đã nạp.'));
     if(!official)box.append(node('p','small-note','Tóm tắt phục vụ tra cứu trong MVP. Mở bản gốc để đối chiếu nguyên văn.'));
     appendSourceLinks(box,version||provision,version?.pdfPage||provision.pdfPage);
     if(version?.evidenceIds?.length)appendEvidence(box,version.evidenceIds);
     appendChildren(box,provision.id);
     appendRelations(box,provision.id);
     if(provision.parentId)box.append(button('↑ '+entityLabel(provision.parentId),()=>selectNode(provision.parentId,true)));
-    box.append(node('p','data-id',provision.id));
+    if(versions.filter(v=>v.validFrom&&v.validFrom<=state.date&&(!v.validTo||state.date<v.validTo)).length>1)box.append(node('p','lab-notice','Có nhiều phiên bản trùng khoảng pháp lý. Cần đối chiếu nguồn trước khi chọn một phiên bản áp dụng.'));
   }
   function renderSources(box) {
     box.append(node('h1','','Bộ dữ liệu nguồn'),node('p','node-subtitle',data.dataset.name));
@@ -420,6 +507,9 @@
       if(source.retrievedAt)entry.append(node('div','source-meta','Thu thập: '+dateLabel(source.retrievedAt)));
       if(source.verification)entry.append(node('div','source-meta',verification[source.verification]||'Thông tin đối chiếu được lưu trong JSON'));
       if(source.sha256)entry.append(node('div','source-meta','SHA-256: '+source.sha256));
+      if(state.showMetadata&&source.extractedTextSha256)entry.append(node('div','source-meta','SHA-256 chuỗi trích xuất: '+source.extractedTextSha256));
+      if(source.transport)entry.append(node('div','source-meta','Cách lấy nội dung: '+source.transport));
+      appendReviewBadge(entry,source);
       box.append(entry);
     });
     box.append(node('h2','','Dữ liệu knowledge graph'));
@@ -432,21 +522,21 @@
     $('inspector-kicker').textContent=state.panel==='sources'?'NGUỒN & DỮ LIỆU':'CHI TIẾT NÚT';
     if(state.panel==='sources'){renderSources(box);return;}
     const id=state.selectedId;
-    if([VIEW_ROOT,VIEW_TIME].includes(id)){renderViewNode(box,id);return;}
+    if([VIEW_ROOT,VIEW_TIME].includes(id)||currentModel?.nodes.some(item=>item.id===id&&item.virtual)){renderViewNode(box,id);return;}
     const doc=maps.documents.get(id),provision=maps.provisions.get(id),version=maps.versions.get(id);
     if(doc)renderDocument(box,doc);
     else if(provision)renderProvision(box,provision);
-    else if(version)renderProvision(box,maps.provisions.get(version.provisionId),version);
+    else if(version){const owner=maps.provisions.get(version.entityId||version.provisionId);if(owner)renderProvision(box,owner,version);else renderDocumentVersion(box,version);}
     else box.append(node('p','small-note','Nút này chưa có nội dung hiển thị.'));
   }
   function searchItems(query) {
     const q=normalized(query).trim();if(!q)return [];
     const matches=[];
     data.documents.forEach(doc=>{
-      if(normalized([doc.number,doc.title,doc.summary,doc.issuer].join(' ')).includes(q))matches.push({id:doc.id,label:doc.number,title:doc.title,kind:'document'});
+      if(normalized([doc.number,doc.title,doc.summary,doc.issuer,doc.metadata?.name,doc.metadata?.description,...(doc.metadata?.aliases||[])].join(' ')).includes(q))matches.push({id:doc.id,label:doc.number||doc.title,title:doc.title,kind:'document'});
     });
     data.provisions.forEach(provision=>{
-      if(normalized([provision.label,provision.title,provision.summary,...versionsFor(provision.id).map(v=>v.text||v.summary)].join(' ')).includes(q))matches.push({id:provision.id,label:provision.label,title:documentOf(provision.id)?.number+(provision.title?' · '+provision.title:''),kind:provision.kind});
+      if(normalized([provision.label,provision.title,provision.summary,provision.text,provision.metadata?.name,provision.metadata?.description,...versionsFor(provision.id).map(v=>v.text||v.summary)].join(' ')).includes(q))matches.push({id:provision.id,label:provision.label,title:(documentOf(provision.id)?.number||documentOf(provision.id)?.title||'')+(provision.title?' · '+provision.title:''),kind:provision.kind});
     });
     return matches;
   }
@@ -464,6 +554,7 @@
   }
   function loadDataset(candidate,imported=false) {
     data=validate(candidate);state.imported=imported;rebuildMaps();
+    state.documentId='';state.view='data';state.detail='all';
     state.selectedId=null;state.versionId=null;state.relationId=null;state.panel=null;state.query='';
     state.date=dateValid(data.dataset.defaultAsOf)?data.dataset.defaultAsOf:'2025-07-01';
     $('as-of-date').value=state.date;$('graph-search').value='';hideSearch();$('inspector').hidden=true;
@@ -471,6 +562,46 @@
     graph=state.layout==='tree'&&treeGraph?treeGraph:forceGraph;
     updateLayoutControls();
     renderGraph();
+  }
+  function commitAnalysis(preview,overrides={}) {
+    if(!preview?.dataset||!preview.document?.id)throw new Error('Chưa có kết quả phân tích để thêm.');
+    const incoming=validate(preview.dataset),doc=incoming.documents.find(item=>item.id===preview.document.id);
+    if(!doc)throw new Error('Kết quả phân tích thiếu văn bản chính.');
+    if(overrides.title?.trim())doc.title=overrides.title.trim().slice(0,1000);
+    ['type','issuer','level'].forEach(key=>{if(overrides[key]?.trim())doc[key]=overrides[key].trim().slice(0,500);});
+    doc.metadata={...doc.metadata,name:(overrides.name?.trim()||doc.metadata.name||doc.title).slice(0,200),description:(overrides.description?.trim()||doc.metadata.description||'').slice(0,4000),type:doc.type||doc.metadata.type,reviewStatus:'unreviewed'};
+    const before=JSON.parse(JSON.stringify(data)),existingDocument=before.documents.find(item=>item.id===doc.id);
+    const incomingSources=incoming.sources.filter(item=>item.documentId===doc.id);
+    const duplicate=!!existingDocument&&incomingSources.length>0&&incomingSources.every(source=>before.sources.some(known=>known.id===source.id&&(known.sha256||known.textSha256||null)===(source.sha256||source.textSha256||null)));
+    if(!duplicate){
+      arrays.forEach(collection=>{
+        const index=new Map(before[collection].map((item,i)=>[item.id,i]));
+        incoming[collection].forEach(item=>{
+          if(!index.has(item.id)){index.set(item.id,before[collection].length);before[collection].push(item);return;}
+          const position=index.get(item.id),previous=before[collection][position];
+          if(['sources','versions','evidence'].includes(collection)){
+            const signature=value=>JSON.stringify(Object.fromEntries(Object.entries(value).filter(([key])=>!['metadata','retrievedAt','recordedFrom','recordedAt','analyzedAt'].includes(key))));
+            if(signature(previous)!==signature(item))throw new Error('Trùng ID nhưng khác nội dung nguồn: '+item.id+'. Hãy xuất hai bản để đối chiếu.');
+            return;
+          }
+          const combined={...previous};
+          ['sourceIds','evidenceIds'].forEach(key=>{if(previous[key]||item[key])combined[key]=[...new Set([...(previous[key]||[]),...(item[key]||[])])];});
+          if(collection==='provisions'&&((previous.parentId||null)!==(item.parentId||null)||previous.documentId!==item.documentId))throw new Error('Cấu trúc cùng ID đã thay đổi; cần đối chiếu trước khi gộp: '+item.id);
+          before[collection][position]=combined;
+        });
+      });
+      const at=new Date().toISOString();
+      const possibleMatches=doc.number?before.documents.filter(item=>item.id!==doc.id&&normalized(item.number)===normalized(doc.number)).map(item=>({documentId:item.id,basis:'same_document_number',status:'needs_identity_review'})):[];
+      before.dataset.imports=[...(before.dataset.imports||[]),{id:preview.id||'analysis-'+at,documentId:doc.id,recordedAt:at,sourceUrl:preview.document.canonicalSourceUrl||preview.document.sourceUrl||incomingSources[0]?.url||null,sourceIds:incomingSources.map(item=>item.id),snapshotId:incoming.imports?.[0]?.snapshotId||null,parserVersion:incoming.imports?.[0]?.parserVersion||null,transport:preview.transport||null,stats:preview.stats||{},warnings:preview.warnings||[],candidateReferences:preview.candidateReferences||[],possibleMatches,reviewStatus:'unreviewed'}];
+      before.dataset.baseCoverageNote=before.dataset.baseCoverageNote||before.dataset.coverageNote;
+      before.dataset.coverageNote='Bộ dữ liệu lab có '+before.documents.length+' văn bản và '+before.provisions.length+' thành phần. Các kết quả trích xuất tự động được giữ ở trạng thái chưa kiểm duyệt; xem nguồn và từng phiên bản để đối chiếu.';
+      const date=state.date;loadDataset(before,true);state.date=date;$('as-of-date').value=date;persistData();
+    }
+    state.view='data';state.documentId=doc.id;state.detail=incoming.provisions.length>100?'article':'all';state.showComponents=true;$('show-components').checked=true;state.showVersions=false;$('show-versions').checked=false;
+    if(state.layout!=='tree')setLayout('tree');else{updateLayoutControls();renderGraph();}
+    selectNode(doc.id,true);graph.fit();emitChange();
+    showMessage(duplicate?'Văn bản và ảnh nguồn này đã có trong bộ dữ liệu. Đang mở nhánh tương ứng.':'Đã thêm cấu trúc vào graph. Dữ liệu mới chưa kiểm duyệt và đang lưu trong trình duyệt này.');
+    return {documentId:doc.id,duplicate};
   }
   function exportData() {
     const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'});
@@ -531,6 +662,8 @@
   // Read-only diagnostics for focused tests and future adapters.
   window.LegalGraphApp={
     validateDataset:validate,graphModel,versionAt,statusFor,provisionStatus,searchItems,
+    setView,setMetadataVisible,setDocumentFilter,setStructureDepth,setNodeLimit,commitAnalysis,updateNodeMetadata,
+    notify:showMessage,
     getState:()=>({...state}),
     getDataset:()=>JSON.parse(JSON.stringify(data))
   };
