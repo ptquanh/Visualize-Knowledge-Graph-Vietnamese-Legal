@@ -44,6 +44,9 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
+      - name: Version browser assets
+        run: node scripts/version-assets.mjs
+
       - name: Prepare artifact readiness check
         run: npm ci --prefix .github/actions/wait-pages --ignore-scripts --no-audit --no-fund
 
