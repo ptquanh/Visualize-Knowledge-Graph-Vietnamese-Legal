@@ -47,6 +47,28 @@ ALLOWED_ORIGINS='https://ptquanh.github.io,http://localhost:8080' node server/no
 
 Giá trị này **thay thế** danh sách mặc định. Mỗi mục là origin chính xác, không có đường dẫn, không dùng `*`. Mặc định cho phép `https://ptquanh.github.io` và localhost/127.0.0.1 ở cổng 8080, 4173. CORS là cơ chế cho trình duyệt đọc phản hồi; đây là một endpoint nguồn công khai, không phải cơ chế đăng nhập.
 
+## Triển khai Railway cho demo
+
+Repository có `Dockerfile` ở gốc để Railway tự nhận diện. Image chỉ chứa Node.js 24 và ba tệp runtime của API, không cài package npm và không chạy database. `HOST=0.0.0.0` và `ALLOWED_ORIGINS=https://ptquanh.github.io` đã có trong image; ứng dụng đọc `PORT` do Railway cấp.
+
+1. Trên Railway, tạo project/service từ GitHub và chọn repository `ptquanh/Visulize-Knowledge-Graph-Vietnamese-Legal`, nhánh `main`.
+2. Giữ **Root Directory là gốc repo (`/`)**, không đổi thành `/server`: API còn cần `dist/vbpl.js` ở ngoài thư mục `server`. Railway tự dùng `Dockerfile`; không cần Build Command hoặc Start Command riêng.
+3. Trong phần Deploy của service, đặt **Healthcheck Path = `/healthz`**. Endpoint này trả `{"status":"ok","service":"legal-kg-source-api"}` khi tiến trình sẵn sàng, không tải VBPL và không xác nhận VBPL đang truy cập được.
+4. Deploy và dùng **Generate Domain** trong Public Networking để lấy domain HTTPS `*.up.railway.app` do Railway cấp. Để Railway định tuyến tới cổng `PORT` của service.
+5. Mở `/healthz` trên domain vừa tạo. Sau đó đặt URL `https://<domain-thật>/api/source` vào `apiUrl` trong `dist/source-config.js` và cập nhật Pages. Kiểm tra một URL VBPL thật trên giao diện để xác nhận cả CORS và kết nối từ Railway tới nguồn.
+
+Nếu cần thay CORS trong tab Variables, đặt `ALLOWED_ORIGINS=https://ptquanh.github.io` (origin không có tên repo hoặc đường dẫn). Không thêm token Railway hay GitHub vào frontend. Backend chưa được triển khai chỉ vì Dockerfile đã có trong repo; cần tạo service và có domain thực ở bước trên.
+
+### Dùng trong hạn mức miễn phí
+
+Theo [gói Free](https://docs.railway.com/pricing/free-plan) và [bảng giá](https://railway.com/pricing) được kiểm tra ngày 27/11/2026: Free có $1 tài nguyên/tháng, không cần thẻ; Trial của tài khoản mới có $5 dùng trong 30 ngày. Khi hết credit Free, service dừng tới kỳ tiếp theo hoặc khi nâng cấp. Khi Trial kết thúc, chọn Free trong Plans và redeploy nếu Railway yêu cầu; Hobby là gói trả phí.
+
+Cho demo này, chỉ triển khai một service API; dữ liệu graph vẫn do giao diện xử lý và xuất JSON. Giữ chế độ Serverless của Free, dùng domain Railway cấp và theo dõi Usage. Không cần cron hoặc ping định kỳ để giữ service thức. Với Trial, có thể bật Serverless nếu tài khoản cho phép; cần redeploy để thiết lập có hiệu lực. Khi service đang ngủ, yêu cầu đầu có thể chậm hoặc trả 502; mở lại `/healthz` một lần để kiểm tra service đã thức rồi thử phân tích lại. Xem [Serverless](https://docs.railway.com/deployments/serverless).
+
+Nếu tài khoản bị xếp vào **Limited Trial**, Railway có thể hạn chế kết nối đi ra Internet. Đây là điểm cần kiểm tra vì API phải gọi `https://vbpl.vn`; deploy thành công và `/healthz` trả 200 chưa chứng minh được luồng đọc văn bản. Xem [Full và Limited Trial](https://docs.railway.com/pricing/free-trial). API vẫn dừng khi nguồn từ chối truy cập.
+
+Thiết lập dùng Dockerfile và dashboard. Không thêm `railway.json`/`railway.toml` mới vì [cấu hình cũ này đã bị deprecate](https://docs.railway.com/config-as-code/reference). Hướng dẫn chính thức: [Dockerfiles](https://docs.railway.com/builds/dockerfiles), [Healthchecks](https://docs.railway.com/deployments/healthchecks).
+
 ## Triển khai Cloudflare Worker
 
 `worker.mjs` là module Worker dùng chung handler. `wrangler.jsonc` khai báo entrypoint và origin của Pages. Với tài khoản Cloudflare và Wrangler đã được thiết lập, chạy từ gốc repository:

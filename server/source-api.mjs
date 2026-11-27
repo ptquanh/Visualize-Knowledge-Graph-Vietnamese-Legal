@@ -192,6 +192,14 @@ export function createSourceHandler(options = {}) {
     try {
       if (origin && !origins.has(origin)) reject(403, 'ORIGIN_NOT_ALLOWED', 'Origin của giao diện chưa được phép sử dụng API này.');
       const endpoint = new URL(request.url);
+      // Readiness only: do not fetch VBPL during a deployment healthcheck.
+      if (endpoint.pathname === '/healthz') {
+        if (!['GET', 'HEAD'].includes(request.method)) {
+          headers.set('Allow', 'GET, HEAD');
+          reject(405, 'METHOD_NOT_ALLOWED', 'Healthcheck chỉ hỗ trợ GET hoặc HEAD.');
+        }
+        return respond(request.method === 'HEAD' ? null : { status: 'ok', service: 'legal-kg-source-api' });
+      }
       if (endpoint.pathname !== '/api/source') reject(404, 'NOT_FOUND', 'Endpoint nguồn là /api/source.');
       if (request.method === 'OPTIONS') {
         const method = request.headers.get('access-control-request-method');

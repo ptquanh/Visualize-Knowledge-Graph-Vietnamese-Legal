@@ -1,0 +1,8 @@
+# Only the three runtime files are needed by the source API image.
+**
+!Dockerfile
+!server/
+!server/node.mjs
+!server/source-api.mjs
+!dist/
+!dist/vbpl.js

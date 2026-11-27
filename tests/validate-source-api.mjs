@@ -151,6 +151,19 @@ test('requires the exact endpoint, GET method and a single URL parameter', async
   }
 });
 
+test('healthcheck confirms local readiness without contacting the legal source', async () => {
+  const handler = makeHandler(neverFetch);
+  const health = await handler(new Request('https://source.example/healthz'));
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: 'ok', service: 'legal-kg-source-api' });
+  const head = await handler(new Request('https://source.example/healthz', { method: 'HEAD' }));
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  const post = await handler(new Request('https://source.example/healthz', { method: 'POST' }));
+  await expectError(post, 405, 'METHOD_NOT_ALLOWED');
+  assert.equal(post.headers.get('Allow'), 'GET, HEAD');
+});
+
 test('follows a validated redirect retaining the same document UUID and records the final source URL', async () => {
   const redirected = SOURCE.replace('vbpl.vn', 'www.vbpl.vn');
   const calls = [];
