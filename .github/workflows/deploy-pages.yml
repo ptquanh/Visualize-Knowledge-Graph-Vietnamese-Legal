@@ -18,6 +18,8 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      PAGES_ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -36,16 +38,30 @@ jobs:
       - name: Validate data and application
         run: |
           for test in tests/validate-*.mjs; do node "$test"; done
+          node .github/actions/wait-pages/validate.mjs
           for script in dist/*.js server/*.mjs; do node --check "$script"; done
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
+      - name: Prepare artifact readiness check
+        run: npm ci --prefix .github/actions/wait-pages --ignore-scripts --no-audit --no-fund
+
       - name: Upload site
+        id: upload
         uses: actions/upload-pages-artifact@v4
         with:
+          name: ${{ env.PAGES_ARTIFACT_NAME }}
           path: dist
+
+      - name: Wait for uploaded site to become discoverable
+        uses: ./.github/actions/wait-pages
+        with:
+          name: ${{ env.PAGES_ARTIFACT_NAME }}
+          artifact-id: ${{ steps.upload.outputs.artifact_id }}
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}

@@ -1,0 +1,19 @@
+name: Wait for the uploaded Pages artifact
+description: Wait for this upload to appear in the same Actions artifact listing used by deploy-pages.
+inputs:
+  name:
+    description: Exact name passed to upload-pages-artifact.
+    required: true
+  artifact-id:
+    description: artifact_id output from upload-pages-artifact.
+    required: true
+  timeout-seconds:
+    description: Maximum time spent waiting for artifact visibility.
+    required: false
+    default: '120'
+outputs:
+  artifact-id:
+    description: Verified artifact ID visible to the Actions artifact service.
+runs:
+  using: node24
+  main: index.mjs
