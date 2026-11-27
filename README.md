@@ -2,6 +2,16 @@
 
 Trang HTML/JavaScript tĩnh với giao diện graph làm màn hình chính: nút tròn, cạnh cong mảnh, bố cục lực, kéo thả, thu phóng và di chuyển vùng nhìn. Dùng một bộ văn bản thật để tra cứu theo ngày, mở thành phần, xem quan hệ sửa đổi/bãi bỏ/hợp nhất và đối chiếu nguồn. Không cần framework hoặc cơ sở dữ liệu để chạy bản này.
 
+## GitHub Pages
+
+Địa chỉ sau khi triển khai thành công: [https://ptquanh.github.io/Visulize-Knowledge-Graph-Vietnamese-Legal/](https://ptquanh.github.io/Visulize-Knowledge-Graph-Vietnamese-Legal/).
+
+Thiết lập một lần tại **Settings → Pages → Build and deployment → Source → GitHub Actions**. Sau đó mở **Actions → Deploy to GitHub Pages → Run workflow**, chọn nhánh `main` để triển khai ngay.
+
+Workflow [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) tự chạy mỗi lần push lên `main`, kiểm tra dữ liệu, ứng dụng và chế độ cây bằng Node.js 24, rồi xuất bản toàn bộ thư mục `dist` cùng các PDF nguồn. Chỉ triển khai khi tất cả kiểm tra thành công; trạng thái và URL của mỗi lần triển khai nằm trong workflow và environment `github-pages`. Các đường dẫn tài nguyên là tương đối nên dùng được dưới đường dẫn tên repository.
+
+Tham khảo: [quy trình GitHub Pages tùy chỉnh](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) và [cấu hình nguồn xuất bản](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+
 ## Chạy tại máy
 
 Phục vụ thư mục `dist` bằng một static server để dùng đầy đủ cả graph và các PDF đã lưu. Có thể mở `dist/index.html` trực tiếp để xem graph; `data.js` nạp dữ liệu cùng trang nên phần graph không phụ thuộc vào `fetch()`. Khi mở bằng giao thức `file:`, hãy dùng liên kết nguồn chính thức để đọc PDF.
