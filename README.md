@@ -57,7 +57,15 @@ Nút mẫu ưu tiên [hồ sơ Luật Giao dịch điện tử trên Cổng Chí
 
 ### Truy cập trực tiếp, Jina Reader và VBPL
 
-Ứng dụng thử đọc URL trực tiếp trước. **Cho phép gửi URL công khai này tới Jina Reader mặc định tắt.** Nếu trình duyệt không đọc được toàn văn hoặc cần trích xuất PDF, người dùng có thể chủ động bật lựa chọn này; URL sẽ được gửi đến [Jina Reader](https://jina.ai/reader/), một dịch vụ bên thứ ba. Việc cho phép Reader không tự gửi nội dung dán hoặc tệp tải lên tới dịch vụ đó.
+Với URL VBPL mới dạng `/van-ban/chi-tiet/...--UUID`, ứng dụng ưu tiên **API đọc nguồn của lab nếu đã cấu hình**, sau đó thử bản HTML đã thu thập khớp URL trong `dist/source-snapshots/`. Giao diện ghi rõ khi sử dụng bản đã lưu và thời điểm thu thập; đây không phải lần tải trực tiếp mới từ VBPL. Bản triển khai Pages mặc định chưa cấu hình một API đang hoạt động.
+
+**URL Nghị định 417/2026/NĐ-CP đã dùng được trong kho nguồn:** mở **Phân tích nguồn**, dán URL VBPL hoặc chọn nút mẫu **Thử URL VBPL · Nghị định 417/2026/NĐ-CP**, rồi phân tích. Nguồn HTML thực được thu thập lúc **22:38:26 ngày 27/11/2026 (UTC+7)**, SHA-256 `82cbeebc28093a8a22158356d990efe8107f405bc0039740b0c6e1c938546381`. Bộ đọc phân tích chính HTML đã lưu thành **7 chương, 2 mục, 31 điều, 104 khoản, 155 điểm, 62 đoạn — 361 thành phần ứng viên**. Đây không phải graph mẫu được chọn theo số hiệu. Các kết quả vẫn cần đối chiếu và kiểm duyệt.
+
+VBPL mới nhúng toàn văn trong dữ liệu React Flight của trang. `dist/vbpl.js` đọc chuỗi JSON và tham chiếu nội dung một cách thụ động, kiểm tra UUID và giữ metadata riêng; không thực thi script. Việc HTML có script `_fec_sbu` chưa đủ để kết luận nó là trang chặn: nếu có hồ sơ và toàn văn phù hợp, bộ đọc sử dụng phần nội dung đó. Trang chặn thực sự, phản hồi 403 và nội dung không đúng văn bản vẫn bị từ chối.
+
+**Để dán URL mới và tải ngay:** triển khai [dịch vụ nguồn trong `server/`](server/README.md) trên máy chủ Node hoặc Cloudflare Workers, cho phép origin `https://ptquanh.github.io`, rồi đặt URL HTTPS `/api/source` vào `apiUrl` của `dist/source-config.js`. Giao diện tiếp tục chạy trên GitHub Pages. API tải HTML công khai bằng yêu cầu thông thường, kiểm tra văn bản và trả HTML kèm checksum/thời điểm thu thập; bộ phân tích tại trình duyệt tạo bản xem trước. API không tự giải CAPTCHA hoặc vượt trang từ chối. Các URL VBPL cũ theo `ItemID`, PDF và website khác vẫn dùng luồng đọc hiện có.
+
+Khi chưa có API hoặc bản nguồn khớp URL, ứng dụng thử đọc URL trực tiếp. **Cho phép gửi URL công khai này tới Jina Reader mặc định tắt.** Nếu trình duyệt không đọc được toàn văn hoặc cần trích xuất PDF, người dùng có thể chủ động bật lựa chọn này; URL sẽ được gửi đến [Jina Reader](https://jina.ai/reader/), một dịch vụ bên thứ ba. Việc cho phép Reader không tự gửi nội dung dán hoặc tệp tải lên tới dịch vụ đó.
 
 Trong các lần kiểm tra, VBPL có thể từ chối truy cập tự động hoặc không cho phép đọc từ trình duyệt qua CORS. Với hồ sơ khớp một văn bản trong bộ nguồn, giao diện có thể đề xuất **URL PDF chính thức tương ứng** tại Cổng Chính phủ và nói rõ việc đổi nguồn. Chọn đề xuất sẽ đọc nội dung mới từ URL đó; không thay kết quả phân tích bằng graph mẫu. Nếu nguồn vẫn bị chặn, dùng cách dán toàn văn hoặc tải TXT/HTML/Markdown. Không coi trang lỗi, trang danh mục hoặc hồ sơ thiếu toàn văn là nội dung luật đã được nhập.
 
@@ -68,6 +76,8 @@ Với luồng URL, ID văn bản dựa trên URL hồ sơ được chuẩn hóa;
 Cùng một luật xuất hiện ở URL khác có thể tạo văn bản logic khác. Nếu trùng số hiệu với một bản ghi đã nạp, bản xem trước cảnh báo để đối chiếu; đây chỉ là ứng viên trùng danh tính. Hệ thống chưa tự gộp các URL, chưa tự tạo quan hệ `SAME_AS`, và không thay bộ nguồn đã đối chiếu bằng một bản trích xuất mới.
 
 Mỗi bản trích xuất giữ URL, cách tải, thời điểm thu thập, nội dung `extractedText`, snapshot và trạng thái `unreviewed`. Các `sourceSpan`/`contentSpan` chỉ tới dòng và khoảng ký tự trong chuỗi đã trích xuất, với đầu mút kết thúc không bao gồm. Đây không phải vị trí byte trong PDF. Hash của `extractedText` cũng được phân biệt với SHA-256 của byte PDF gốc đã lưu trong bộ nguồn đi kèm.
+
+Với VBPL mới, `sourceResponseSha256` là SHA-256 của HTML UTF-8 đã lấy, còn `extractedTextSha256` là hash riêng của chữ đã trích xuất. Metadata VBPL được giữ thành nguồn JSON riêng, căn cứ từng trường có JSON Pointer; `agencyName` là cơ quan ban hành, không dùng đơn vị biên tập `organization` để thay thế. `retrievedAt` giữ thời điểm lấy nguồn và `recordedAt` của phiên bản giữ thời điểm phân tích/ghi nhận. Nguồn được lưu không tự cập nhật theo website; lần thu thập mới cần tạo snapshot mới và kiểm tra thay đổi.
 
 Bộ phân tích tạo quan hệ cấu trúc từ thành phần nhận dạng được. Số hiệu được nhắc đến trong văn bản chỉ trở thành **tham chiếu ứng viên**; chưa tự trở thành `AMENDS`, `REPEALS` hay một kết luận hiệu lực. Ngày hiệu lực của văn bản không được áp xuống mọi điều khoản hoặc phiên bản. Các phiên bản trích xuất mới giữ khoảng hiệu lực pháp lý chưa biết cho đến khi có căn cứ được kiểm duyệt.
 
@@ -138,6 +148,10 @@ Dữ liệu và chỉnh sửa lưu bằng `localStorage` của trình duyệt hi
 - `dist/index.html`, `dist/styles.css`, `dist/app.js`: giao diện, trạng thái, bộ lọc, metadata, nhập/xuất và bảng chi tiết.
 - `dist/kg-model.js`: chuẩn hóa dữ liệu, kiểm tra tham chiếu, metadata, hai chiều thời gian, góc nhìn dữ liệu và mô hình khái niệm.
 - `dist/ingest.js`: đọc nguồn, nhận dạng cấu trúc, snapshot, vị trí căn cứ và tạo bản xem trước chưa kiểm duyệt.
+- `dist/vbpl.js`: giải mã hồ sơ và toàn văn VBPL mới đã nhúng trong HTML.
+- `dist/source-client.js`, `dist/source-config.js`: kết nối API nguồn của lab hoặc bản HTML đã thu thập, xác minh SHA-256 và danh tính nguồn.
+- `dist/source-snapshots/`: HTML nguồn thực trong JSON, URL, thời điểm thu thập và checksum; không chứa graph phân tích sẵn.
+- `server/`: API nguồn có thể triển khai với Node hoặc Cloudflare Workers; không chạy bên trong GitHub Pages.
 - `dist/lab.js`, `dist/lab.css`: hộp thoại phân tích nguồn, bản xem trước, bước thêm vào graph và giao diện lab.
 - `dist/graph.js`: renderer SVG, mô phỏng lực, kéo thả, pan/zoom và chọn nút.
 - `dist/tree.js`, `dist/tree-ui.css`: renderer cây phân cấp, thẻ bo góc, bố cục từ trên xuống và mở/thu nhánh.

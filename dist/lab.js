@@ -4,6 +4,7 @@
 
   const SAMPLE_URL = 'https://vanban.chinhphu.vn/?classid=1&docid=208421&pageid=27160';
   const SAMPLE_PDF_URL = 'https://datafiles.chinhphu.vn/cpp/files/vbpq/2023/8/luat20-2023-qh15..pdf';
+  const VBPL_SAMPLE_URL = 'https://vbpl.vn/van-ban/chi-tiet/nghi-dinh-so-417-2026-nd-cp-quy-dinh-ve-quan-ly-hai-quan-doi-voi-hang-hoa-xuat-khau-nhap-khau-qua-nen-tang-thuong-mai-dien-tu--e3627160-ea32-11f1-9cde-61c29b0608f9';
   const KINDS = {part:'Phần',chapter:'Chương',section:'Mục',subsection:'Tiểu mục',article:'Điều',clause:'Khoản',point:'Điểm',paragraph:'Đoạn',appendix:'Phụ lục',form:'Biểu mẫu',table:'Bảng'};
   const state = {open:false,tab:'url',previewTab:'structure',busy:false,committing:false,preview:null,file:null,controller:null,run:0,previousFocus:null,sourceNote:''};
   const ui = {};
@@ -183,7 +184,7 @@
   }
   function renderAnalysisError(error, source) {
     const actions = [];
-    if (source.type === 'url' && error?.code === 'READER_CONSENT_REQUIRED' && !ui.reader.checked) {
+    if (source.type === 'url' && ['READER_CONSENT_REQUIRED','SOURCE_API_REQUIRED'].includes(error?.code) && !ui.reader.checked) {
       actions.push(action('Cho phép gửi URL tới Jina Reader và thử lại', () => {ui.reader.checked = true; analyze();}, 'lab-link-button'));
     }
     const alternative = source.type === 'url' ? knownAlternative(source.url) : null;
@@ -193,6 +194,9 @@
     });
     actions.push(action('Dán nội dung', () => {setTab('text', true); if (!ui.pasteUrl.value && source.url) ui.pasteUrl.value = source.url;}, 'lab-link-button'));
     actions.push(action('Tải tệp TXT / HTML / MD', () => setTab('file', true), 'lab-link-button'));
+    if (source.type==='url' && window.LegalVBPLSource?.parseUrl(source.url) && !window.LEGAL_SOURCE_CONFIG?.apiUrl) {
+      actions.push(sourceLink('Cách kết nối dịch vụ đọc URL cho lab ↗','https://github.com/ptquanh/Visulize-Knowledge-Graph-Vietnamese-Legal/tree/main/server'));
+    }
     setNotice(str(error?.message || 'Không đọc được nguồn này. Hãy thử lại hoặc dùng nội dung văn bản đã trích xuất.') + ' Nội dung nhập của bạn vẫn được giữ.', 'error', actions);
   }
   function renderEmptyPreview(loading = false) {
@@ -299,12 +303,17 @@
     const sameNumber=ownNumber&&(app()?.getDataset?.()?.documents||[]).some(doc=>doc.id!==preview.document.id&&str(doc.number).replace(/\s+/g,'').toUpperCase()===ownNumber);
     if(sameNumber)ui.preview.append(element('p','lab-match-note','Đã có văn bản cùng số hiệu '+preview.document.number+' trong graph. Bản trích xuất này được giữ riêng để đối chiếu; hệ thống chưa tự gộp danh tính.'));
     ui.preview.append(previewStats(preview));
-    const transports = {direct_cors:'Đọc trực tiếp từ URL',jina_reader:'Trích xuất qua Jina Reader',local_file:'Tệp được đọc tại trình duyệt',local_paste:'Nội dung được dán'};
+    const transports = {direct_cors:'Đọc trực tiếp từ URL',jina_reader:'Trích xuất qua Jina Reader',local_file:'Tệp được đọc tại trình duyệt',local_paste:'Nội dung được dán',repository_snapshot:'Bản nguồn VBPL đã thu thập',lab_source_api:'Đọc qua dịch vụ nguồn của lab'};
     const provenance = element('div','lab-preview-provenance');
     provenance.append(element('span','',transports[preview.transport] || 'Nội dung nguồn đã phân tích'));
     const url = preview.resolvedContentUrl || preview.document.canonicalSourceUrl || preview.dataset.sources?.find(source=>source.url)?.url;
     if (url) provenance.append(sourceLink('Mở nguồn ↗',url));
     ui.preview.append(provenance);
+    if (preview.transport==='repository_snapshot') {
+      const captured=preview.capturedAt ? new Date(preview.capturedAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})+' (UTC+7)' : 'chưa rõ thời điểm';
+      ui.preview.append(element('p','lab-match-note','Đang phân tích bản HTML của nguồn được thu thập lúc '+captured+'. Bản này được lưu cùng ứng dụng; chưa kiểm tra thay đổi mới trên VBPL.'));
+    }
+    if (preview.fallback) ui.preview.append(element('p','lab-match-note','Dịch vụ nguồn chưa đọc được URL trong lần này. Đang dùng bản đã thu thập: '+str(preview.fallback.message)));
     const tabs = element('div','lab-preview-tabs'); tabs.setAttribute('role','tablist'); tabs.setAttribute('aria-label','Nội dung xem trước');
     const content = element('div','lab-preview-pane'); content.id = 'lab-preview-pane'; content.setAttribute('role','tabpanel');
     const entries = [['structure','Cấu trúc'],['source','Văn bản nguồn'],['warnings','Cần rà soát' + (preview.warnings?.length ? ' · ' + preview.warnings.length : '')]];
@@ -384,6 +393,7 @@
     ui.url=input('url','https://vbpl.vn/… hoặc URL PDF'); ui.url.autocomplete='off'; ui.url.spellcheck=false;
     ui.panels.url.append(field('lab-source-url','URL của văn bản',ui.url,'Dùng URL toàn văn HTML hoặc PDF có thể truy cập công khai.'));
     const samples=element('div','lab-sample-links');
+    samples.append(action('Thử URL VBPL · Nghị định 417/2026/NĐ-CP',()=>{ui.url.value=VBPL_SAMPLE_URL;ui.reader.checked=false;state.sourceNote='';invalidatePreview();setNotice('Đã điền URL VBPL. Khi chưa kết nối API của lab, ứng dụng phân tích bản HTML đã thu thập, có ghi rõ thời điểm nguồn.');updateAlternative();ui.url.focus();},'lab-sample-button'));
     samples.append(action('Thử hồ sơ Luật Giao dịch điện tử 20/2023/QH15',()=>{ui.url.value=SAMPLE_URL;ui.reader.checked=false;state.sourceNote='';invalidatePreview();setNotice('Đã điền hồ sơ chính thức. Bộ phân tích có thể đọc PDF được hồ sơ liên kết; hãy cho phép Jina Reader nếu nguồn không đọc trực tiếp được.');updateAlternative();ui.url.focus();},'lab-sample-button'));
     samples.append(action('Dùng URL PDF trực tiếp',()=>{ui.url.value=SAMPLE_PDF_URL;ui.reader.checked=false;state.sourceNote='';invalidatePreview();setNotice('Đã điền URL PDF chính thức. PDF có thể cần tùy chọn Jina Reader để trích xuất văn bản.');updateAlternative();ui.url.focus();},'lab-sample-button'));
     ui.panels.url.append(samples);

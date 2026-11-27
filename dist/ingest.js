@@ -1,7 +1,7 @@
 /* Public-document ingestion. No API keys, executable imported HTML, or inferred legal effects. */
 (() => {
   'use strict';
-  const API_VERSION = '1.0.0';
+  const API_VERSION = '1.1.0';
   const MAX_BYTES = 8 * 1024 * 1024;
   const MAX_CHARACTERS = 2 * 1024 * 1024;
   const MAX_PROVISIONS = 6000;
@@ -76,17 +76,25 @@
       || (raw.length<5000 && /(?:403 Forbidden|Access Denied|verify (?:that )?you are human|service unavailable)/i.test(raw));
   }
 
-  function extractContent(raw,format) {
+  function extractContent(raw,format,sourceUrl) {
     if (typeof raw!=='string') fail('INVALID_TEXT','Nội dung cần là văn bản.');
     if (raw.length>MAX_CHARACTERS) fail('TOO_LARGE','Nội dung vượt quá giới hạn 2 triệu ký tự của bản phân tích tại trình duyệt.');
     if (/^\s*%PDF-/.test(raw) || /\u0000/.test(raw.slice(0,10000))) fail('BINARY_CONTENT','Đây là dữ liệu nhị phân, không phải toàn văn. Với PDF, dùng URL công khai và cho phép Jina Reader, hoặc trích xuất thành TXT trước khi tải tệp.');
+    // A protection script can coexist with the complete legal record. Decode and
+    // validate that record first; never execute a script or bypass a challenge.
+    const embedded=globalThis.LegalVBPLSource?.decodePage(raw,sourceUrl);
+    if (embedded) {
+      const text=htmlToText(embedded.html);
+      if (text.length<35) fail('EMPTY_CONTENT','Hồ sơ VBPL chưa có đủ nội dung toàn văn để phân tích.');
+      return {text,title:embedded.record.title,sourceUrl,pageCount:null,format:'vbpl_embedded_html',reader:false,metadataText:embedded.metadataText,extractionMethod:embedded.method};
+    }
     if (isBlocked(raw)) fail('UPSTREAM_BLOCKED','Nguồn đang trả trang chặn truy cập/lỗi, chưa lấy được văn bản. Hãy mở nguồn để kiểm tra rồi dán toàn văn hoặc tải TXT/HTML.');
-    let title='',sourceUrl='',pageCount=null,text=raw,reader=false;
+    let title='',readerSourceUrl='',pageCount=null,text=raw,reader=false;
     const marker=raw.match(/(?:^|\n)Markdown Content:\s*\n/);
     if (marker) {
       reader=true;
       title=raw.match(/^Title:\s*(.*)$/m)?.[1]?.trim() || '';
-      sourceUrl=raw.match(/^URL Source:\s*(.*)$/m)?.[1]?.trim() || '';
+      readerSourceUrl=raw.match(/^URL Source:\s*(.*)$/m)?.[1]?.trim() || '';
       pageCount=Number(raw.match(/^Number of Pages:\s*(\d+)/m)?.[1]) || null;
       text=raw.slice(marker.index+marker[0].length);
     }
@@ -94,7 +102,7 @@
     if (html) text=htmlToText(text);
     text=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim();
     if (text.length<35) fail('EMPTY_CONTENT','Nguồn không có đủ nội dung để phân tích. Hãy dùng liên kết toàn văn hoặc dán phần văn bản cần nhập.');
-    return {text,title,sourceUrl,pageCount,format:reader?'reader_markdown':html?'html_extracted':'text',reader};
+    return {text,title,sourceUrl:readerSourceUrl,pageCount,format:reader?'reader_markdown':html?'html_extracted':'text',reader};
   }
 
   async function boundedFetch(url,options,timeoutMs) {
@@ -136,14 +144,25 @@
 
   async function retrieve(url,options) {
     const attempts=[];
+    abortIfNeeded(options.signal);
+    if (globalThis.LegalSourceClient) {
+      const acquired=await globalThis.LegalSourceClient.resolve(url,options);
+      if (acquired) {
+        const content=extractContent(acquired.html,'html',acquired.sourceUrl);
+        if (content.extractionMethod!=='vbpl_embedded_record') fail('INVALID_SOURCE_RESPONSE','Nguồn đã tải không chứa hồ sơ VBPL phù hợp với URL.');
+        attempts.push({method:acquired.transport,result:'success'});
+        return {...content,url,transport:acquired.transport,attempts,capturedAt:acquired.capturedAt,sourceResponseSha256:acquired.sha256,sourceResponseUrl:acquired.sourceUrl,snapshotUrl:acquired.snapshotUrl||null,acquisitionWarnings:acquired.warnings||[],fallback:acquired.fallback||null};
+      }
+    }
     progress(options,'Đang thử đọc trực tiếp nguồn chính thức…');
     try {
       const response=await boundedFetch(url,options,12000);
       canonicalUrl(response.url);
       if (!response.binary) {
-        const content=extractContent(response.raw,/html/.test(response.type)?'html':undefined);
+        const content=extractContent(response.raw,/html/.test(response.type)?'html':undefined,response.url);
         attempts.push({method:'direct_cors',result:'success'});
-        return {...content,url,transport:'direct_cors',attempts,transportText:response.raw};
+        const responseHash=content.extractionMethod?await hashText(response.raw):null;
+        return {...content,url,transport:'direct_cors',attempts,transportText:response.raw,capturedAt:new Date().toISOString(),sourceResponseSha256:responseHash?.algorithm==='SHA-256'?responseHash.value:null};
       }
       attempts.push({method:'direct_cors',result:'binary_pdf_requires_text_extraction'});
     } catch (error) {
@@ -151,7 +170,10 @@
       if (['TOO_LARGE','UNSAFE_URL','UNSUPPORTED_HOST','UPSTREAM_BLOCKED'].includes(error.code)) throw error;
       attempts.push({method:'direct_cors',result:error.code || 'cors_or_network_error',message:error.message});
     }
-    if (!options.allowReader) fail('READER_CONSENT_REQUIRED','Trình duyệt chưa đọc được toàn văn trực tiếp. Bật “Đọc URL công khai qua Jina Reader” để chuyển URL này tới dịch vụ trích xuất, hoặc dán/tải TXT/HTML.',{attempts});
+    if (!options.allowReader) {
+      if (globalThis.LegalVBPLSource?.parseUrl(url)) fail('SOURCE_API_REQUIRED','URL VBPL này chưa có bản nguồn trong kho. Trình duyệt không đọc trực tiếp được nguồn; cần kết nối dịch vụ đọc nguồn của lab để tự lấy URL mới. Jina Reader có thể được thử khi bạn cho phép, nhưng nguồn vẫn có thể từ chối.',{attempts});
+      fail('READER_CONSENT_REQUIRED','Trình duyệt chưa đọc được toàn văn trực tiếp. Bật “Đọc URL công khai qua Jina Reader” để chuyển URL này tới dịch vụ trích xuất, hoặc dán/tải TXT/HTML.',{attempts});
+    }
     abortIfNeeded(options.signal);
     progress(options,'Đang đọc URL công khai qua Jina Reader…');
     const response=await boundedFetch(READER+url,options,45000);
@@ -197,6 +219,27 @@
 
   function metadataOf(context) {
     const text=context.text, result={}, fields={};
+    if (context.format==='vbpl_record_json') {
+      const record=JSON.parse(text);
+      const put=(key,value,pointer,original=value)=>{
+        if (value==null || value==='') return;
+        result[key]=value;
+        fields[key]={sourceKey:context.key,span:null,locator:'JSON Pointer '+pointer,quote:JSON.stringify(original),method:'vbpl_explicit_record_field'};
+      };
+      const date=value=>{
+        if (typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)) return null;
+        const iso=value.slice(0,10), parsed=new Date(iso+'T00:00:00Z');
+        return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0,10)===iso && iso!=='1900-01-01' ? iso : null;
+      };
+      put('number',record.docNum,'/docNum');
+      put('title',record.title,'/title');
+      put('type',record.docType?.name,'/docType/name');
+      // organization is the editorial unit; agencyName is the issuing authority.
+      put('issuer',record.agencyName,'/agencyName');
+      put('issuedDate',date(record.issueDate),'/issueDate',record.issueDate);
+      put('effectiveDate',date(record.effFrom),'/effFrom',record.effFrom);
+      return {values:result,fields};
+    }
     const firstStructure=text.search(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?(?:Đi\s*ều\s+\d+|Ch\s*ươ\s*ng\s+[IVXLCDM\d]+|Ph\s*ần\s+(?:thứ|[IVXLCDM\d]+)|M\s*ục\s+\d+|Ph\s*ụ\s*l\s*ục)/iu);
     const header=text.slice(0,firstStructure>=0?firstStructure:Math.min(text.length,20000));
     const put=(key,value,start,end,method)=>{ if (value!=null && value!=='') { result[key]=value; fields[key]={sourceKey:context.key,span:span(text,start,end),method}; } };
@@ -397,9 +440,10 @@
 
   async function buildPreview(content,options={}) {
     abortIfNeeded(options.signal); progress(options,'Đang nhận dạng cấu trúc và tạo bản xem trước…');
-    const parsed=parseHierarchy(content.text),warnings=[...parsed.warnings];
+    const parsed=parseHierarchy(content.text),warnings=[...parsed.warnings,...(content.acquisitionWarnings||[])];
     const contexts=[{...content,key:'body'}];
-    if (options.metadataContent) contexts.unshift({...options.metadataContent,key:'metadata'});
+    if (content.metadataText) contexts.unshift({...content,text:content.metadataText,format:'vbpl_record_json',key:'metadata'});
+    else if (options.metadataContent) contexts.unshift({...options.metadataContent,key:'metadata'});
     const metadata={},metadataFields={};
     for (const context of contexts) {
       const result=metadataOf(context);
@@ -416,13 +460,13 @@
       warnings.push('Bản hợp nhất: không gán ngày có hiệu lực độc lập. Các ngày trong nội dung cần được gắn với luật hoặc điều khoản tương ứng khi kiểm duyệt.');
     }
     const identity=options.canonicalRecordUrl || content.url || (metadata.number ? [metadata.number,metadata.issuer||'',metadata.scope||''].join('|') : options.filename || content.text);
-    const identityHash=await hashText(identity),contentHash=await hashText(contexts.map(context=>context.key+'\n'+context.text).join('\n\n'));
+    const identityHash=await hashText(identity),contentHash=await hashText(contexts.map(context=>context.key+'\n'+context.text+(context.sourceResponseSha256?'\nresponse-sha256:'+context.sourceResponseSha256:'')).join('\n\n'));
     const docId='import:doc:'+identityHash.value.slice(0,24),snapshot=contentHash.value.slice(0,20);
-    const retrievedAt=new Date().toISOString(),sources=[],sourceKeys={};
+    const analyzedAt=new Date().toISOString(),retrievedAt=content.capturedAt||analyzedAt,sources=[],sourceKeys={};
     for (const context of contexts) {
-      const hash=await hashText(context.text),sourceIdentity=await hashText(context.url || identity+'|'+context.key);
+      const hash=await hashText(context.text),sourceIdentity=await hashText((context.url || identity+'|'+context.key)+(context.sourceResponseSha256?'|'+context.sourceResponseSha256:''));
       const id='import:source:'+identityHash.value.slice(0,12)+':'+sourceIdentity.value.slice(0,12)+':'+hash.value.slice(0,20); sourceKeys[context.key]=id;
-      sources.push({id,documentId:docId,title:context.title || metadata.title || options.filename || 'Nguồn nhập',url:context.url||null,format:context.pageCount?'PDF — extracted text':context.format||'text',publisher:context.url?new URL(context.url).hostname:'Nội dung do người dùng nhập',retrievedAt,sha256:null,localUrl:null,pageCount:context.pageCount||null,verification:'unreviewed_extraction',reviewStatus:'unreviewed',transport:context.transport||'local_paste',readerUrl:context.readerUrl||null,transportAttempts:context.attempts||[],extractedText:context.text,extractedTextSha256:hash.algorithm==='SHA-256'?hash.value:null,extractedTextFingerprint:{algorithm:hash.algorithm,value:hash.value},spanCoordinate:'extracted_text_utf16',notes:'Nội dung trích xuất để kiểm duyệt; hash (nếu có) của chuỗi extractedText, không phải hash PDF gốc.'});
+      sources.push({id,documentId:docId,title:context.title || metadata.title || options.filename || 'Nguồn nhập',url:context.url||null,format:context.pageCount?'PDF — extracted text':context.format||'text',publisher:context.url?new URL(context.url).hostname:'Nội dung do người dùng nhập',retrievedAt:context.capturedAt||analyzedAt,sha256:null,localUrl:null,pageCount:context.pageCount||null,verification:'unreviewed_extraction',reviewStatus:'unreviewed',transport:context.transport||'local_paste',readerUrl:context.readerUrl||null,transportAttempts:context.attempts||[],extractionMethod:context.extractionMethod||null,sourceResponseSha256:context.sourceResponseSha256||null,sourceResponseUrl:context.sourceResponseUrl||context.url||null,snapshotUrl:context.snapshotUrl||null,acquisitionFallback:context.fallback||null,extractedText:context.text,extractedTextSha256:hash.algorithm==='SHA-256'?hash.value:null,extractedTextFingerprint:{algorithm:hash.algorithm,value:hash.value},spanCoordinate:'extracted_text_utf16',notes:'Nội dung trích xuất để kiểm duyệt. extractedTextSha256 là hash của chuỗi extractedText; sourceResponseSha256 (nếu có) là hash HTML UTF-8 gốc, không phải hash PDF.'});
     }
     const bodySource=sourceKeys.body,document={id:docId,number:metadata.number||'',title:metadata.title || (metadata.type&&metadata.number?metadata.type+' '+metadata.number:options.filename||'Văn bản nhập — chưa xác định tên'),type:metadata.type||'Chưa xác định',issuer:metadata.issuer||'Chưa xác định',scope:metadata.scope||'Chưa xác định',level:'Chưa xác định',issuedDate:metadata.issuedDate||null,effectiveDate:metadata.effectiveDate||null,authenticatedDate:metadata.authenticatedDate||null,sourceIds:sources.map(item=>item.id),currentStatusVerified:false,statusNote:'Bản trích xuất chưa kiểm duyệt; chưa rà soát hiệu lực hoặc các thay đổi về sau.',reviewStatus:'unreviewed',origin:'url_or_text_ingestion',canonicalSourceUrl:options.canonicalRecordUrl||content.url||null,snapshotId:snapshot};
     if (/^(Quốc hội|Chính phủ|Văn phòng Quốc hội|Ủy ban thường vụ Quốc hội)$/i.test(document.issuer)) { document.level='Trung ương'; document.levelBasis='recognized_explicit_issuer'; }
@@ -430,7 +474,7 @@
     for (const [field,record] of Object.entries(metadataFields)) {
       if (!record?.sourceKey) continue;
       const id='import:evidence:'+identityHash.value.slice(0,12)+':'+snapshot+':meta-'+field;
-      evidence.push({id,sourceId:sourceKeys[record.sourceKey],locator:record.locator||'Trường '+field,sourceSpan:record.span,quote:record.span?contexts.find(item=>item.key===record.sourceKey).text.slice(record.span.start,record.span.end):'',summary:'Giá trị được bộ trích xuất đọc từ nguồn; chưa được kiểm duyệt.',verification:'unreviewed_extraction',reviewStatus:'unreviewed',method:record.method,field,value:document[field]});
+      evidence.push({id,sourceId:sourceKeys[record.sourceKey],locator:record.locator||'Trường '+field,sourceSpan:record.span,quote:record.span?contexts.find(item=>item.key===record.sourceKey).text.slice(record.span.start,record.span.end):(record.quote||''),summary:'Giá trị được bộ trích xuất đọc từ nguồn; chưa được kiểm duyệt.',verification:'unreviewed_extraction',reviewStatus:'unreviewed',method:record.method,field,value:document[field]});
     }
     for (const item of parsed.items) {
       const id=docId+':'+item.path,evId='import:evidence:'+identityHash.value.slice(0,12)+':'+snapshot+':'+item.order,versionId='import:version:'+snapshot+':'+identityHash.value.slice(0,12)+':'+item.order;
@@ -441,7 +485,7 @@
       const sourceLocator=(item.parentPath?item.parentPath+' / ':'')+label;
       provisions.push({id,documentId:docId,parentId:item.parentPath?docId+':'+item.parentPath:null,kind:item.kind,label,title:item.title,order:item.order,number:item.number,text:ownText,summary:'Trích xuất tự động · chưa kiểm duyệt',sourceIds:[bodySource],evidenceIds:[evId],sourceLocator,sourceSpan,contentSpan,reviewStatus:'unreviewed',validFrom:null,validTo:null});
       evidence.push({id:evId,sourceId:bodySource,locator:sourceLocator,sourceSpan,contentSpan,quote:'',summary:'Vị trí trong extractedText của nguồn; đánh số dòng từ 1, khoảng ký tự [start,end).',verification:'unreviewed_extraction',reviewStatus:'unreviewed'});
-      versions.push({id:versionId,provisionId:id,text:ownText,contentKind:'source_excerpt',extractionKind:'automatic_unreviewed_text',validFrom:null,validTo:null,endState:'unknown',sourceIds:[bodySource],evidenceIds:[evId],sourceSpan:contentSpan,recordedAt:retrievedAt,verification:'unreviewed_extraction',reviewStatus:'unreviewed',origin:'source_snapshot',snapshotId:snapshot});
+      versions.push({id:versionId,provisionId:id,text:ownText,contentKind:'source_excerpt',extractionKind:'automatic_unreviewed_text',validFrom:null,validTo:null,endState:'unknown',sourceIds:[bodySource],evidenceIds:[evId],sourceSpan:contentSpan,recordedAt:analyzedAt,verification:'unreviewed_extraction',reviewStatus:'unreviewed',origin:'source_snapshot',snapshotId:snapshot});
       relations.push({id:'import:part:'+snapshot+':'+identityHash.value.slice(0,12)+':'+item.order,from:item.parentPath?docId+':'+item.parentPath:docId,to:id,type:'HAS_PART',effectiveDate:null,evidenceIds:[evId],reviewStatus:'unreviewed'});
       relations.push({id:'import:has-version:'+snapshot+':'+identityHash.value.slice(0,12)+':'+item.order,from:id,to:versionId,type:'HAS_VERSION',effectiveDate:null,evidenceIds:[evId],reviewStatus:'unreviewed'});
     }
@@ -456,12 +500,12 @@
     for (const provision of provisions) stats.byKind[provision.kind]=(stats.byKind[provision.kind]||0)+1;
     const dataset={schemaVersion:'1.0',dataset:{id:'import:dataset:'+identityHash.value.slice(0,16)+':'+snapshot,name:document.title,description:'Bản trích xuất từ nguồn công khai hoặc nội dung được tải lên, chờ kiểm duyệt.',retrievedAt,defaultAsOf:today(),defaultDocumentId:docId,defaultProvisionId:provisions.find(item=>item.kind==='article')?.id||provisions[0]?.id,coverageNote:'Cấu trúc được nhận dạng tự động; không xác nhận đã trích đầy đủ hoặc đúng mọi thành phần.',contentPolicy:'Giữ nguyên nội dung trích xuất và vị trí nguồn; chưa xác nhận là bản chính xác tuyệt đối.',temporalPolicy:'Các phiên bản nhập là snapshot, chưa có khoảng hiệu lực pháp lý được kiểm duyệt.',reviewStatus:'unreviewed'},documents:[document],provisions,versions,relations,effects:[],sources,evidence,assertions,candidateReferences:references,imports:[{id:'import:record:'+identityHash.value.slice(0,16)+':'+snapshot,documentId:docId,snapshotId:snapshot,sourceIds:sources.map(item=>item.id),retrievedAt,reviewStatus:'unreviewed',transport:content.transport||'local_paste',warnings:unique(warnings),parserVersion:API_VERSION}]};
     abortIfNeeded(options.signal);
-    return {id:dataset.dataset.id,document,dataset,stats,warnings:unique(warnings),candidateReferences:references,sourceText:content.text,transport:content.transport||'local_paste',reviewStatus:'unreviewed',metadataEvidence:evidence.filter(item=>item.field)};
+    return {id:dataset.dataset.id,document,dataset,stats,warnings:unique(warnings),candidateReferences:references,sourceText:content.text,transport:content.transport||'local_paste',capturedAt:retrievedAt,analyzedAt,extractionMethod:content.extractionMethod||null,fallback:content.fallback||null,reviewStatus:'unreviewed',metadataEvidence:evidence.filter(item=>item.field)};
   }
 
   async function analyzeText(raw,options={}) {
-    const content=extractContent(raw,options.format);
     const url=options.sourceUrl?canonicalUrl(options.sourceUrl):null;
+    const content=extractContent(raw,options.format,url);
     return buildPreview({...content,url,transport:options.transport||'local_paste'},options);
   }
 

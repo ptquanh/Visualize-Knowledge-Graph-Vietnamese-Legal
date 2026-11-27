@@ -501,6 +501,7 @@
       const links=node('div','source-links');
       if(source.url)links.append(link('Nguồn chính thức ↗',source.url));
       if(source.localUrl)links.append(link('Bản PDF đã lưu ↗',source.localUrl));
+      if(source.snapshotUrl)links.append(link('Bản HTML nguồn trong JSON ↗',source.snapshotUrl));
       entry.append(links);
       const verification={downloaded_primary_pdf:'PDF chính thức đã lưu',official_metadata_or_index:'Nguồn chính thức'};
       if(source.format)entry.append(node('div','source-meta','Định dạng: '+source.format));
@@ -509,6 +510,8 @@
       if(source.sha256)entry.append(node('div','source-meta','SHA-256: '+source.sha256));
       if(state.showMetadata&&source.extractedTextSha256)entry.append(node('div','source-meta','SHA-256 chuỗi trích xuất: '+source.extractedTextSha256));
       if(source.transport)entry.append(node('div','source-meta','Cách lấy nội dung: '+source.transport));
+      if(source.transport==='repository_snapshot')entry.append(node('p','small-note','Bản nguồn đã thu thập và lưu cùng ứng dụng; chưa kiểm tra thay đổi mới trên website nguồn.'));
+      if(state.showMetadata&&source.sourceResponseSha256)entry.append(node('div','source-meta','SHA-256 HTML nguồn: '+source.sourceResponseSha256));
       appendReviewBadge(entry,source);
       box.append(entry);
     });
