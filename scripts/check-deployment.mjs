@@ -18,10 +18,18 @@ for (let attempt = 0; attempt < 30; attempt++) {
 }
 assert.ok(ready, 'Container did not become ready');
 assert.deepEqual(await (await get('/healthz')).json(), { status: 'ok', service: 'legal-kg-source-api' });
-const publicHealth = await get('/healthz', { headers: { Origin: 'https://kg.example.org' } });
-assert.equal(publicHealth.status, 200, 'Configured PUBLIC_ORIGIN should be accepted');
-assert.equal(publicHealth.headers.get('Access-Control-Allow-Origin'), 'https://kg.example.org');
-assert.equal((await get('/healthz', { headers: { Origin: 'https://unapproved.example' } })).status, 403);
+const sameOriginHealth = await get('/healthz', { headers: {
+  Origin: 'https://kg.example.org', 'Sec-Fetch-Site': 'same-origin',
+} });
+assert.equal(sameOriginHealth.status, mode === 'full' ? 200 : 403,
+  'Only the full app should accept an unlisted same-origin browser request');
+assert.equal(sameOriginHealth.headers.get('Access-Control-Allow-Origin'), null);
+for (const site of ['cross-site', 'same-site']) {
+  assert.equal((await get('/healthz', { headers: {
+    Origin: 'https://unapproved.example', 'Sec-Fetch-Site': site,
+    'X-Forwarded-Host': 'unapproved.example', 'X-Forwarded-Proto': 'https',
+  } })).status, 403);
+}
 const invalidSource = await get('/api/source?url=https%3A%2F%2Fexample.org');
 assert.equal(invalidSource.status, 400);
 assert.equal((await invalidSource.json()).code, 'UNSUPPORTED_SOURCE');
@@ -61,7 +69,7 @@ if (mode === 'api') {
   const head = await get('/', { method: 'HEAD' });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
-  for (const file of ['/.env', '/.git/config', '/compose.yaml', '/server/node.mjs', '/secrets/cloudflared-token.txt']) {
+  for (const file of ['/.env', '/.env.example', '/.git/config', '/compose.yaml', '/server/node.mjs']) {
     assert.ok([400, 404].includes((await get(file)).status), file + ' must not be served');
   }
 }

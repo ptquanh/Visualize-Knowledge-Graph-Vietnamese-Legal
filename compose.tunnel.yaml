@@ -1,18 +1,15 @@
 # Optional public domain. See docs/self-hosting.md before starting this overlay.
-# Local-only startup (compose.yaml) needs no Cloudflare account or token file.
+# Local-only startup (compose.yaml) needs no Cloudflare account or CF_TOKEN.
 services:
-  app:
-    environment:
-      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN to your exact HTTPS origin in .env before starting the tunnel}
   tunnel:
     image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
-    command: ['tunnel', '--no-autoupdate', 'run', '--token-file', '/run/secrets/cloudflared_token']
+    command: ['tunnel', '--no-autoupdate', 'run']
+    environment:
+      TUNNEL_TOKEN: ${CF_TOKEN:?Set CF_TOKEN in .env before starting the tunnel}
     restart: unless-stopped
     depends_on:
       app:
         condition: service_healthy
-    secrets:
-      - cloudflared_token
     read_only: true
     cap_drop:
       - ALL
@@ -23,7 +20,3 @@ services:
       options:
         max-size: 10m
         max-file: '3'
-
-secrets:
-  cloudflared_token:
-    file: ./secrets/cloudflared-token.txt

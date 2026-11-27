@@ -11,7 +11,6 @@ services:
       HOST: 0.0.0.0
       PORT: '8787'
       SERVE_UI: '1'
-      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:${APP_PORT:-8080},http://127.0.0.1:${APP_PORT:-8080}}
     ports:
       - '127.0.0.1:${APP_PORT:-8080}:8787'

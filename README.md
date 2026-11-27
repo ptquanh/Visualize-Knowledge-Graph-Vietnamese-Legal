@@ -25,7 +25,7 @@ docker compose up -d --build
 
 Mở [http://localhost:8080/](http://localhost:8080/). API đọc nguồn đã được cấu hình cùng website; không phải sửa cấu hình Pages để chạy local.
 
-**Hướng dẫn domain, token tunnel, vận hành PC và sao lưu: [docs/self-hosting.md](docs/self-hosting.md).** Bản có domain dùng thêm `compose.tunnel.yaml`; token được người quản trị lưu tại PC, không nằm trong repository.
+**Hướng dẫn domain, token tunnel, vận hành PC và sao lưu: [docs/self-hosting.md](docs/self-hosting.md).** Bản có domain dùng thêm `compose.tunnel.yaml`. Đặt token connector của Cloudflare Tunnel vào `CF_TOKEN` trong `.env`, rồi map domain tới `http://app:8787` trong Cloudflare dashboard. Token lưu riêng ở `.env`; không cần khai báo domain trong biến môi trường. Khi chỉ chạy localhost, có thể để `CF_TOKEN` trống.
 
 ## GitHub Pages — bản xem nhanh
 
@@ -34,6 +34,8 @@ Mở [http://localhost:8080/](http://localhost:8080/). API đọc nguồn đã �
 Thiết lập một lần tại **Settings → Pages → Build and deployment → Source → GitHub Actions**. Sau đó mở **Actions → Deploy to GitHub Pages → Run workflow**, chọn nhánh `main` để triển khai ngay.
 
 Workflow [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) tự chạy mỗi lần push lên `main`, chạy toàn bộ `tests/validate-*.mjs` và kiểm tra cú pháp các tệp JavaScript bằng Node.js 24, rồi xuất bản thư mục `dist` cùng các PDF nguồn. Chỉ triển khai khi tất cả kiểm tra thành công; trạng thái và URL của mỗi lần triển khai nằm trong workflow và environment `github-pages`. Các đường dẫn tài nguyên là tương đối nên dùng được dưới đường dẫn tên repository.
+
+CI kiểm tra cấu hình Compose với `CF_TOKEN` giả định; không cần token thật và không kết nối tunnel. Kết nối domain tới PC được kiểm tra riêng khi triển khai Docker.
 
 Tham khảo: [quy trình GitHub Pages tùy chỉnh](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) và [cấu hình nguồn xuất bản](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
 

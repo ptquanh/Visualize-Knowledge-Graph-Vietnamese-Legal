@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { createSiteHandler, deploymentOrigins, safeRequestTarget } from '../server/site-handler.mjs';
+import { createSiteHandler, safeRequestTarget } from '../server/site-handler.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SITE = 'https://kg.example.org';
@@ -108,30 +108,43 @@ test('static file resolver refuses dotfiles and symlinks pointing inside or outs
   assert.equal(await (await isolated(request('/safe.js'))).text(), 'safe frontend');
 });
 
-test('public origin validation preserves explicit CORS origins and permits HTTPS or local HTTP only', () => {
-  assert.deepEqual(deploymentOrigins('https://ptquanh.github.io', SITE), ['https://ptquanh.github.io', SITE]);
-  assert.deepEqual(deploymentOrigins(SITE, SITE), [SITE]);
-  for (const value of ['http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080']) {
-    assert.ok(deploymentOrigins(undefined, value).includes(value));
+test('full deployment accepts browser same-origin requests on custom domains without a domain setting or CORS reflection', async () => {
+  for (const origin of [SITE, 'https://another-lab.example:8443', 'http://localhost:9080']) {
+    const headers = { Origin: origin, 'Sec-Fetch-Site': 'same-origin' };
+    const health = await handler(request('/healthz', { headers }));
+    assert.equal(health.status, 200, origin);
+    assert.equal(health.headers.get('Access-Control-Allow-Origin'), null, origin);
+    assert.equal(health.headers.get('Access-Control-Allow-Credentials'), null, origin);
+    assert.equal(health.headers.get('Vary'), 'Origin, Sec-Fetch-Site');
+    assert.deepEqual(await health.json(), { status: 'ok', service: 'legal-kg-source-api' });
+    const source = await handler(request('/api/source?url=https%3A%2F%2Fexample.org', { headers }));
+    assert.equal(source.status, 400, origin);
+    assert.equal((await source.json()).code, 'UNSUPPORTED_SOURCE');
   }
-  for (const value of ['*', 'https://kg.example.org/', 'https://kg.example.org/path',
-    'http://kg.example.org', 'https://user:pass@kg.example.org', 'null', SITE + ',https://other.example']) {
-    assert.throws(() => deploymentOrigins(undefined, value), /PUBLIC_ORIGIN/, value);
+  for (const origin of ['null', '*', SITE + '/', SITE + '/path', 'https://user:pass@kg.example.org',
+    SITE + ',https://other.example', 'file://kg.example.org']) {
+    const response = await handler(request('/healthz', { headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' } }));
+    assert.equal(response.status, 403, origin);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), null, origin);
   }
 });
 
 test('full deployment preserves source API routes and exact CORS without trusting forwarding headers', async () => {
-  const full = createSiteHandler({ fetchImpl: neverFetch,
-    allowedOrigins: deploymentOrigins('https://ptquanh.github.io', SITE) });
-  const health = await full(request('/healthz', { headers: { Origin: SITE } }));
+  const explicitOrigin = 'https://another-frontend.example';
+  const full = createSiteHandler({ fetchImpl: neverFetch, allowedOrigins: explicitOrigin });
+  const health = await full(request('/healthz', { headers: { Origin: explicitOrigin, 'Sec-Fetch-Site': 'cross-site' } }));
   assert.equal(health.status, 200);
-  assert.equal(health.headers.get('Access-Control-Allow-Origin'), SITE);
+  assert.equal(health.headers.get('Access-Control-Allow-Origin'), explicitOrigin);
   assert.deepEqual(await health.json(), { status: 'ok', service: 'legal-kg-source-api' });
-  const denied = await full(request('/healthz', { headers: { Origin: 'https://stranger.example',
-    'X-Forwarded-Host': 'stranger.example', 'X-Forwarded-Proto': 'https' } }));
-  assert.equal(denied.status, 403);
-  assert.equal(denied.headers.get('Access-Control-Allow-Origin'), null);
-  assert.equal((await denied.json()).code, 'ORIGIN_NOT_ALLOWED');
+  for (const site of [undefined, 'cross-site', 'same-site', 'none', 'same-origin, cross-site']) {
+    const headers = { Origin: SITE, Host: 'kg.example.org', 'X-Forwarded-Host': 'kg.example.org',
+      'X-Forwarded-Proto': 'https', Forwarded: 'host=kg.example.org;proto=https',
+      ...(site ? { 'Sec-Fetch-Site': site } : {}) };
+    const denied = await full(request('/healthz', { headers }));
+    assert.equal(denied.status, 403, site);
+    assert.equal(denied.headers.get('Access-Control-Allow-Origin'), null);
+    assert.equal((await denied.json()).code, 'ORIGIN_NOT_ALLOWED');
+  }
   const invalidSource = await full(request('/api/source?url=https%3A%2F%2Fexample.org'));
   assert.equal(invalidSource.status, 400);
   assert.equal((await invalidSource.json()).code, 'UNSUPPORTED_SOURCE');
@@ -147,7 +160,7 @@ async function startServer(t, extra = {}) {
   await new Promise(resolve => probe.close(resolve));
   const process = spawn(globalThis.process.execPath, ['server/node.mjs'], {
     cwd: ROOT, env: { ...globalThis.process.env, HOST: '127.0.0.1', PORT: String(port),
-      SERVE_UI: '', PUBLIC_ORIGIN: '', ALLOWED_ORIGINS: '', ...extra },
+      SERVE_UI: '', ALLOWED_ORIGINS: '', ...extra },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = '';
@@ -180,13 +193,13 @@ function rawRequest(port, pathname, method = 'GET') {
   });
 }
 
-test('real Node full mode serves frontend, runtime config, public-origin API health and rejects raw traversal', async t => {
-  const { origin, port } = await startServer(t, { SERVE_UI: '1', PUBLIC_ORIGIN: SITE });
+test('real Node full mode supports custom-domain browser requests without domain env and rejects raw traversal', async t => {
+  const { origin, port } = await startServer(t, { SERVE_UI: '1' });
   assert.equal((await fetch(origin + '/')).status, 200);
   assert.match(await (await fetch(origin + '/source-config.js?v=hash')).text(), /"apiUrl":"\/api\/source"/);
-  const health = await fetch(origin + '/healthz', { headers: { Origin: SITE } });
+  const health = await fetch(origin + '/healthz', { headers: { Origin: SITE, 'Sec-Fetch-Site': 'same-origin' } });
   assert.equal(health.status, 200);
-  assert.equal(health.headers.get('Access-Control-Allow-Origin'), SITE);
+  assert.equal(health.headers.get('Access-Control-Allow-Origin'), null);
   assert.equal((await fetch(origin + '/healthz', { headers: { Origin: 'https://stranger.example' } })).status, 403);
   for (const pathname of ['/../server/node.mjs', '/%2e%2e/server/node.mjs', '/.env', '/%5cserver/node.mjs']) {
     assert.equal((await rawRequest(port, pathname)).status, 400, pathname);
@@ -199,6 +212,9 @@ test('real Node full mode serves frontend, runtime config, public-origin API hea
 test('real Node default mode remains API-only while health stays available', async t => {
   const { origin } = await startServer(t);
   assert.equal((await fetch(origin + '/healthz')).status, 200);
+  const unlisted = await fetch(origin + '/healthz', { headers: { Origin: SITE, 'Sec-Fetch-Site': 'same-origin' } });
+  assert.equal(unlisted.status, 403);
+  assert.equal(unlisted.headers.get('Access-Control-Allow-Origin'), null);
   assert.equal((await fetch(origin + '/')).status, 404);
   assert.equal((await fetch(origin + '/source-config.js')).status, 404);
 });

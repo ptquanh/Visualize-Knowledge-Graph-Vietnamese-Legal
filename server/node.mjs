@@ -1,14 +1,14 @@
 /* Run with Node.js 24: node server/node.mjs. Bind localhost unless HOST is explicitly configured. */
 import http from 'node:http';
 import { createSourceHandler } from './source-api.mjs';
-import { createSiteHandler, deploymentOrigins, safeRequestTarget } from './site-handler.mjs';
+import { createSiteHandler, safeRequestTarget } from './site-handler.mjs';
 
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || '127.0.0.1';
 if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error('PORT phải nằm trong khoảng 1–65535.');
 if (process.env.SERVE_UI && !['0', '1'].includes(process.env.SERVE_UI)) throw new Error('SERVE_UI chỉ nhận 0 hoặc 1.');
 const serveUI = process.env.SERVE_UI === '1';
-const options = { allowedOrigins: deploymentOrigins(process.env.ALLOWED_ORIGINS, process.env.PUBLIC_ORIGIN) };
+const options = { allowedOrigins: process.env.ALLOWED_ORIGINS };
 const handle = serveUI ? createSiteHandler(options) : createSourceHandler(options);
 
 const server = http.createServer(async (incoming, outgoing) => {

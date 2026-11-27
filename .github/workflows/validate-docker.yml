@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 12
     env:
       COMPOSE_PROJECT_NAME: legal-kg-ci
-      PUBLIC_ORIGIN: https://kg.example.org
+      CF_TOKEN: ci-placeholder-not-a-token
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -35,10 +35,26 @@ jobs:
 
       - name: Validate Compose configurations
         run: |
-          docker compose config --quiet
-          mkdir -p secrets
-          printf 'ci-placeholder-not-a-token\n' > secrets/cloudflared-token.txt
+          CF_TOKEN= docker compose config --quiet
+          if CF_TOKEN= docker compose -f compose.yaml -f compose.tunnel.yaml config --quiet > /dev/null 2>&1; then
+            echo 'Tunnel configuration must require CF_TOKEN.'
+            exit 1
+          fi
           docker compose -f compose.yaml -f compose.tunnel.yaml config --quiet
+          docker compose -f compose.yaml -f compose.tunnel.yaml config --format json | node -e '
+            const assert = require("node:assert/strict");
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => { input += chunk; });
+            process.stdin.on("end", () => {
+              const config = JSON.parse(input);
+              const app = config.services.app.environment;
+              assert.ok(!("CF_TOKEN" in app) && !("TUNNEL_TOKEN" in app), "The app must not receive the tunnel token");
+              assert.equal(config.services.tunnel.environment.TUNNEL_TOKEN, process.env.CF_TOKEN);
+              assert.ok(!config.secrets, "Deployment must not require file secrets");
+              console.log("Compose token configuration passed.");
+            });
+          '
           docker compose -f compose.yaml -f compose.tunnel.yaml pull tunnel
           docker compose -f compose.yaml -f compose.tunnel.yaml run --rm --no-deps tunnel --version
 
@@ -51,7 +67,7 @@ jobs:
       - name: Build and check the API-only image
         run: |
           docker build --target api -t legal-kg-api:ci .
-          docker run -d --name legal-kg-api-ci --read-only --cap-drop ALL --security-opt no-new-privileges --env PUBLIC_ORIGIN --publish 127.0.0.1:8081:8787 legal-kg-api:ci
+          docker run -d --name legal-kg-api-ci --read-only --cap-drop ALL --security-opt no-new-privileges --publish 127.0.0.1:8081:8787 legal-kg-api:ci
           node scripts/check-deployment.mjs http://127.0.0.1:8081 api
 
       - name: Show container logs on failure
@@ -65,4 +81,3 @@ jobs:
         run: |
           docker compose -f compose.yaml -f compose.tunnel.yaml down --remove-orphans
           docker rm -f legal-kg-api-ci 2>/dev/null || true
-          rm -f secrets/cloudflared-token.txt

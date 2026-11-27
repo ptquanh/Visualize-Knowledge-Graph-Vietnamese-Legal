@@ -22,9 +22,9 @@ Mở `http://localhost:8080/`. Dockerfile mặc định build bản `full`, đ�
 | `/healthz` | Kiểm tra tiến trình sẵn sàng, không tải VBPL |
 | Các tệp công khai trong `dist/` | JavaScript, CSS, dữ liệu và các nguồn đã công bố |
 
-Node chỉ phục vụ các tệp giao diện trong `dist/`; cấu hình môi trường và tệp token tunnel không thuộc thư mục công khai. Cấu hình runtime không chứa bí mật. Khi truy cập domain riêng, đặt `PUBLIC_ORIGIN` thành HTTPS origin chính xác trong `.env`. Ứng dụng vẫn gọi API tương đối cùng website; không cần sửa `dist/source-config.js` của Pages.
+Node chỉ phục vụ các tệp giao diện trong `dist/`; `.env` không thuộc thư mục công khai và cấu hình runtime không chứa token. Giao diện và API cùng website hoạt động ở localhost hoặc domain riêng mà không cần khai báo domain trong biến môi trường. Ứng dụng gọi API tương đối cùng website; không cần sửa `dist/source-config.js` của Pages.
 
-`compose.tunnel.yaml` bổ sung connector Cloudflare với token từ Docker secret. Route domain tới `http://app:8787`, là tên service và cổng trên mạng Compose. Quy trình tạo tunnel, lưu token tại PC và các lệnh bật/tắt nằm trong [docs/self-hosting.md](../docs/self-hosting.md#3-gắn-domain-riêng-bằng-cloudflare-tunnel).
+`compose.tunnel.yaml` bổ sung connector Cloudflare, lấy `CF_TOKEN` từ `.env` và truyền riêng cho container `tunnel` dưới tên `TUNNEL_TOKEN`. Đây là token connector của Cloudflare Tunnel, không phải API token của tài khoản Cloudflare. Trong dashboard, route domain tới `http://app:8787`, là tên service và cổng trên mạng Compose. Quy trình tạo tunnel, cấu hình `.env` và các lệnh bật/tắt nằm trong [docs/self-hosting.md](../docs/self-hosting.md#3-gắn-domain-riêng-bằng-cloudflare-tunnel). Chỉ chạy `compose.yaml` tại localhost thì có thể để `CF_TOKEN` trống.
 
 Ứng dụng hiện **chưa lưu graph vào volume/database**, chưa chia sẻ chỉnh sửa giữa các thành viên. `localStorage` và JSON import/export tiếp tục là cơ chế lưu/trao đổi dữ liệu. Chạy Docker không tự tạo bản sao lưu dữ liệu trình duyệt.
 
@@ -61,7 +61,7 @@ Yêu cầu Node.js 24. Mã production dùng API chuẩn và các module Node tí
 node server/node.mjs
 ```
 
-Mặc định API lắng nghe ở `http://127.0.0.1:8787/api/source`. Để chạy cả giao diện trên cổng local đã được cấu hình origin, với shell POSIX:
+Mặc định API lắng nghe ở `http://127.0.0.1:8787/api/source`. Để chạy cả giao diện và API cùng website trên cổng local, với shell POSIX:
 
 ```bash
 SERVE_UI=1 PORT=8080 node server/node.mjs
@@ -82,18 +82,17 @@ Các biến cấu hình:
 | `SERVE_UI` | `1` phục vụ giao diện + API; `0` hoặc không đặt chỉ phục vụ API |
 | `HOST` | Địa chỉ lắng nghe; mặc định `127.0.0.1`, Docker dùng `0.0.0.0` |
 | `PORT` | Cổng Node; mặc định `8787` |
-| `PUBLIC_ORIGIN` | Origin của domain đầy đủ, được thêm vào danh sách CORS; HTTPS, không có đường dẫn hoặc `/` cuối. HTTP chỉ dành cho loopback local |
-| `ALLOWED_ORIGINS` | Danh sách origin được phép đọc API, phân cách bằng dấu phẩy; thay thế danh sách mặc định trước khi thêm `PUBLIC_ORIGIN` |
+| `ALLOWED_ORIGINS` | Tùy chọn cho frontend khác origin: danh sách origin được phép đọc API, phân cách bằng dấu phẩy; thay thế danh sách mặc định |
 
-`APP_PORT` là cổng phía PC của Compose, không phải cổng nội bộ Node. `PUBLIC_ORIGIN` cấu hình quyền truy cập trình duyệt; nó không tạo bản ghi DNS, chứng chỉ hoặc tunnel.
+`APP_PORT` là cổng phía PC của Compose, không phải cổng nội bộ Node. `CF_TOKEN` chỉ dành cho connector trong `compose.tunnel.yaml`, không được truyền cho ứng dụng Node. Domain được map trong Cloudflare dashboard; cấu hình `.env` mẫu nằm ở [`.env.example`](../.env.example).
 
-Ví dụ thay danh sách origin cho phép:
+Nếu chủ động triển khai frontend và API ở hai origin khác nhau, ví dụ thay danh sách origin cho phép:
 
 ```bash
 ALLOWED_ORIGINS='https://ptquanh.github.io,http://localhost:8080' node server/node.mjs
 ```
 
-`ALLOWED_ORIGINS` **thay thế** danh sách mặc định, sau đó Node thêm `PUBLIC_ORIGIN` nếu được đặt hợp lệ. Mỗi mục là origin chính xác, không có đường dẫn, không dùng `*`. Handler mặc định cho phép `https://ptquanh.github.io` và localhost/127.0.0.1 ở cổng 8080, 4173; Compose có thể cấu hình riêng theo cổng local. CORS là cơ chế cho trình duyệt đọc phản hồi; đây là một endpoint nguồn công khai, không phải cơ chế đăng nhập.
+`ALLOWED_ORIGINS` **thay thế** danh sách mặc định cho yêu cầu khác origin. Mỗi mục là origin chính xác, không có đường dẫn, không dùng `*`. Handler mặc định cho phép `https://ptquanh.github.io` và localhost/127.0.0.1 ở cổng 8080, 4173. Bản đầy đủ tự xử lý yêu cầu cùng origin nên không cần thêm domain của nó vào danh sách này. CORS là cơ chế cho trình duyệt đọc phản hồi; đây là một endpoint nguồn công khai, không phải cơ chế đăng nhập.
 
 ### Image chỉ chạy API
 
@@ -163,3 +162,5 @@ node tests/validate-selfhost.mjs
 ```
 
 Suite API dùng handler thật, decoder thật và transport fixture để kiểm tra hợp đồng, CORS, UUID, nội dung, checksum, chuyển hướng, kích thước và timeout. Suite self-host kiểm tra phục vụ giao diện, cấu hình runtime và ranh giới tệp công khai/API. Fixture là văn bản giả định trong mã kiểm thử, không được đưa vào bộ dữ liệu công khai. Kiểm tra này không thay thế việc build/chạy Docker trên PC, kết nối tunnel và đọc một nguồn thật qua domain.
+
+CI kiểm tra cấu hình Compose với `CF_TOKEN` giả định; không dùng token thật và không chạy kết nối Cloudflare Tunnel.

@@ -89,9 +89,35 @@ test('preserves an upstream UTF-8 BOM in the HTML and checksum', async () => {
 });
 
 test('rejects an unapproved browser origin before any network call', async () => {
-  const response = await makeHandler(neverFetch)(requestFor(SOURCE, { headers: { Origin: 'https://other.example' } }));
-  await expectError(response, 403, 'ORIGIN_NOT_ALLOWED');
+  for (const site of [undefined, 'same-origin', 'cross-site']) {
+    const response = await makeHandler(neverFetch)(requestFor(SOURCE, { headers: {
+      Origin: 'https://other.example', ...(site ? { 'Sec-Fetch-Site': site } : {}),
+    } }));
+    await expectError(response, 403, 'ORIGIN_NOT_ALLOWED');
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), null);
+  }
+});
+
+test('full-site same-origin acquisition returns the source without reflecting CORS or forwarding credentials', async () => {
+  let upstream;
+  const handler = makeHandler(async (url, options) => { upstream = { url, options }; return htmlResponse(); },
+    { allowBrowserSameOrigin: true });
+  const response = await handler(requestFor(SOURCE, { headers: {
+    Origin: 'https://custom-domain.example', 'Sec-Fetch-Site': 'same-origin',
+    Cookie: 'fixture=must-not-forward', Authorization: 'fixture-must-not-forward',
+    'X-Forwarded-Host': 'custom-domain.example',
+  } }));
+  assert.equal(response.status, 200);
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), null);
+  assert.equal(response.headers.get('Access-Control-Allow-Credentials'), null);
+  assert.equal(response.headers.get('Vary'), 'Origin, Sec-Fetch-Site');
+  assert.equal((await response.json()).html, RAW);
+  assert.equal(upstream.url, SOURCE);
+  assert.equal(upstream.options.credentials, 'omit');
+  const headers = new Headers(upstream.options.headers);
+  for (const name of ['cookie', 'authorization', 'origin', 'sec-fetch-site', 'x-forwarded-host']) {
+    assert.equal(headers.get(name), null, name);
+  }
 });
 
 test('CORS preflight permits only GET without credential headers and performs no upstream call', async () => {
@@ -278,6 +304,11 @@ test('Worker entrypoint exposes the same origin and endpoint behavior without No
   }), { ALLOWED_ORIGINS: ORIGIN });
   assert.equal(response.status, 204);
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+  const unlisted = await worker.fetch(new Request('https://source.example/healthz', {
+    headers: { Origin: 'https://custom-domain.example', 'Sec-Fetch-Site': 'same-origin' },
+  }), { ALLOWED_ORIGINS: ORIGIN });
+  await expectError(unlisted, 403, 'ORIGIN_NOT_ALLOWED');
+  assert.equal(unlisted.headers.get('Access-Control-Allow-Origin'), null);
   const config = JSON.parse(await readFile(new URL('../server/wrangler.jsonc', import.meta.url), 'utf8'));
   assert.equal(config.main, 'worker.mjs');
   assert.equal(config.vars.ALLOWED_ORIGINS.split(',').includes(ORIGIN), true);

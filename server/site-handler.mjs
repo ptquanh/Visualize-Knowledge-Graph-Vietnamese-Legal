@@ -2,7 +2,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configuredOrigins, createSourceHandler } from './source-api.mjs';
+import { createSourceHandler } from './source-api.mjs';
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const MIME = new Map(Object.entries({
@@ -17,21 +17,6 @@ const CONFIG = 'globalThis.LEGAL_SOURCE_CONFIG = Object.freeze(' + JSON.stringif
   snapshotsIndexUrl: '/source-snapshots/index.json',
   pagesUrl: 'https://ptquanh.github.io/Visualize-Knowledge-Graph-Vietnamese-Legal/',
 }) + ');\n';
-
-/** The public origin is operator configuration, never inferred from untrusted request headers. */
-export function deploymentOrigins(allowedOrigins, publicOrigin) {
-  const origins = configuredOrigins(allowedOrigins);
-  if (publicOrigin == null || publicOrigin === '') return origins;
-  const value = String(publicOrigin).trim();
-  let parsed;
-  try { parsed = new URL(value); } catch { throw new Error('PUBLIC_ORIGIN phải là origin HTTPS hợp lệ.'); }
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
-  if (parsed.origin !== value || parsed.username || parsed.password
-    || (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopback))) {
-    throw new Error('PUBLIC_ORIGIN phải là origin HTTPS chính xác, không có đường dẫn; HTTP chỉ dành cho localhost.');
-  }
-  return [...new Set([...origins, value])];
-}
 
 /** Check the raw request target before URL parsing can normalize dot segments. */
 export function safeRequestTarget(target) {
@@ -50,7 +35,7 @@ function reply(message, status, method, extra = {}) {
 }
 
 export function createSiteHandler(options = {}) {
-  const sourceHandler = options.sourceHandler || createSourceHandler(options);
+  const sourceHandler = options.sourceHandler || createSourceHandler({ ...options, allowBrowserSameOrigin: true });
   // Resolve lazily, so an API healthcheck does not depend on disk or contact VBPL.
   let rootPromise;
   const getRoot = () => rootPromise ||= realpath(options.distDirectory || DIST);

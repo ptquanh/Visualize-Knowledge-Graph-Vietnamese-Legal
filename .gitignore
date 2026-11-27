@@ -9,5 +9,5 @@ node_modules/
 !.env.example
 .openai/
 *.log
-# Cloudflare tunnel tokens are local-only files mounted with Compose secrets.
+# Ignore any legacy local token files left from an earlier deployment.
 secrets/

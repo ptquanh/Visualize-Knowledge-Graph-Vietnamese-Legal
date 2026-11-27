@@ -61,8 +61,10 @@ Giữ cấu hình local ban đầu:
 
 ```dotenv
 APP_PORT=8080
-PUBLIC_ORIGIN=
+CF_TOKEN=
 ```
+
+`CF_TOKEN` có thể để trống khi chỉ chạy localhost. Chỉ cần điền token khi bật thêm Cloudflare Tunnel ở bước 3.
 
 Sau đó khởi động:
 
@@ -89,39 +91,25 @@ Tunnel tạo kết nối đi ra từ PC tới Cloudflare. Có thể đưa ứng 
 
 1. Đưa domain vào Cloudflare và hoàn tất cấu hình DNS theo hướng dẫn của Cloudflare. Domain có thể vẫn được đăng ký tại nhà cung cấp hiện tại.
 2. Trong Cloudflare dashboard, vào **Networking → Tunnels → Create Tunnel** và đặt tên, ví dụ `legal-kg-pc`.
-3. Lấy **token của tunnel** từ phần thiết lập connector. Chỉ lấy giá trị token, không chép cả lệnh cài đặt.
-4. Tạo thư mục và mở tệp token bằng PowerShell:
+3. Lấy **token connector của tunnel** từ phần thiết lập connector. Chỉ lấy giá trị token, không chép cả lệnh cài đặt. Đây là token cho connector, không phải API token của tài khoản Cloudflare.
+4. Mở `.env` đã tạo ở bước 2 và điền `CF_TOKEN`. Với PowerShell, có thể dùng:
 
 ```powershell
-New-Item -ItemType Directory -Force secrets | Out-Null
-notepad .\secrets\cloudflared-token.txt
+notepad .env
 ```
 
-Dán token vào tệp, lưu bằng UTF-8 không BOM, chỉ giữ một dòng token. Không chọn UTF-16. Trên Linux/macOS, chuẩn bị tệp và quyền truy cập:
-
-```bash
-mkdir -p secrets
-chmod 700 secrets
-touch secrets/cloudflared-token.txt
-chmod 644 secrets/cloudflared-token.txt
-```
-
-Sau đó dùng trình soạn thảo để nhập token vào tệp. Connector chạy bằng user riêng trong container và cần đọc được tệp được mount, nên `chmod 600` với tệp thuộc user PC có thể gây lỗi quyền. Thư mục `secrets/` có quyền `700` hạn chế người dùng khác trên host truy cập tệp; Compose chỉ mount riêng tệp vào connector.
-
-Token chỉ nằm trên PC; không đặt trong `.env`, `dist/`, GitHub, ảnh chụp màn hình hoặc nội dung trò chuyện.
-
-`compose.tunnel.yaml` cấp tệp này cho connector qua Docker secret tại `/run/secrets/cloudflared_token` và dùng tùy chọn `--token-file`. Thư mục `secrets/` được loại khỏi Git và Docker build context. Xem [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/) và [tham số token-file](https://developers.cloudflare.com/tunnel/reference/run-parameters/#token-file).
-
-### Đặt domain của ứng dụng
-
-Trong `.env`, đặt origin chính xác, có HTTPS và không có đường dẫn hoặc dấu `/` cuối:
+Nội dung `.env`:
 
 ```dotenv
 APP_PORT=8080
-PUBLIC_ORIGIN=https://kg.example.org
+CF_TOKEN=dan_token_connector_cua_ban_vao_day
 ```
 
-Trong cấu hình tunnel, thêm **Published application route**:
+`compose.tunnel.yaml` đọc `CF_TOKEN` và truyền thành biến `TUNNEL_TOKEN` riêng cho container `tunnel`. Container ứng dụng không nhận token. Token lưu riêng ở `.env`; tệp này được loại khỏi Git và Docker build context, không được đưa vào frontend. Xem [tham số token của cloudflared](https://developers.cloudflare.com/tunnel/reference/run-parameters/#token).
+
+### Đặt domain trong Cloudflare dashboard
+
+Không cần khai báo domain trong `.env`. Trong cấu hình tunnel trên Cloudflare dashboard, thêm **Published application route**:
 
 | Trường | Giá trị ví dụ |
 | --- | --- |
@@ -140,7 +128,9 @@ docker compose -f compose.yaml -f compose.tunnel.yaml ps
 
 Chờ tunnel có trạng thái kết nối, rồi mở domain HTTPS thực và đường dẫn `/healthz`. Thử đọc một URL VBPL từ giao diện trên domain để kiểm tra cả origin và kết nối tới nguồn.
 
-Frontend của bản Docker tự gọi `/api/source` trên cùng domain nhờ cấu hình runtime do Node phục vụ. **Không sửa `dist/source-config.js` thành domain PC chỉ để triển khai bản Docker.** Tệp tĩnh đó thuộc bản Pages; `apiUrl: ''` giúp Pages giữ vai trò độc lập.
+Frontend của bản Docker tự gọi `/api/source` trên cùng domain nhờ cấu hình runtime do Node phục vụ. Backend chấp nhận yêu cầu cùng origin, nên chỉ cần map domain trong dashboard. **Không sửa `dist/source-config.js` thành domain PC chỉ để triển khai bản Docker.** Tệp tĩnh đó thuộc bản Pages; `apiUrl: ''` giúp Pages giữ vai trò độc lập.
+
+`ALLOWED_ORIGINS` trong `.env.example` là tùy chọn nếu sau này chủ động dùng frontend ở origin khác với API. Cấu hình PC phục vụ giao diện và API cùng website không cần đặt biến này; xem [cấu hình API](../server/README.md#chạy-bằng-nodejs).
 
 Sau khi có domain chạy thật, có thể đặt `fullAppUrl` trong cấu hình Pages thành domain đó để hiện liên kết mở bản đầy đủ, rồi push và để workflow Pages triển khai. Đây là liên kết điều hướng, không làm Pages phụ thuộc API trên PC.
 
@@ -182,7 +172,7 @@ Kho dữ liệu dùng chung, tự lưu HTML nguồn, hàng đợi URL và đồn
 
 ## 6. Cập nhật mã và kiểm tra lại
 
-Xuất JSON đang làm việc và giữ cấu hình `.env`/token trên PC. Sau đó, từ thư mục repository:
+Xuất JSON đang làm việc và giữ cấu hình `.env` trên PC. Sau đó, từ thư mục repository:
 
 ```bash
 git pull --ff-only
@@ -194,15 +184,17 @@ Image connector được cố định theo phiên bản và digest trong `compos
 
 Sau cập nhật, mở trang, kiểm tra graph/cây, `/healthz` và một URL VBPL thật. Healthcheck thành công không bảo đảm VBPL cho phép lượt truy cập đó. API luôn giữ ranh giới tải nguồn trong [server/README.md](../server/README.md#ranh-giới-tải-nguồn).
 
+CI của repository dùng `CF_TOKEN` giả định để kiểm tra cấu hình Compose; không dùng token thật và không kiểm tra kết nối tunnel. Domain và luồng đọc nguồn thật cần được kiểm tra trên PC sau khi khởi động.
+
 ## 7. Xử lý lỗi thường gặp
 
 | Hiện tượng | Kiểm tra |
 | --- | --- |
 | Docker báo không kết nối được engine | Mở Docker Desktop, chờ engine sẵn sàng, xác nhận đang dùng Linux containers. |
 | `localhost:8080` không mở | Xem `docker compose ps` và log `app`; kiểm tra cổng có bị ứng dụng khác dùng không. |
-| Tunnel báo thiếu token hoặc token không hợp lệ | Kiểm tra đúng tệp `secrets/cloudflared-token.txt`, chỉ có token một dòng; lưu UTF-8 không BOM. Không in token ra log. |
+| Tunnel báo thiếu token hoặc token không hợp lệ | Kiểm tra `CF_TOKEN` trong `.env` đã có token connector đúng tunnel, rồi chạy lại lệnh `up -d` với cả hai tệp Compose. |
 | Local chạy nhưng domain báo lỗi gateway | Kiểm tra PC/mạng, trạng thái connector và route `http://app:8787`. |
-| API báo origin chưa được phép | Kiểm tra `PUBLIC_ORIGIN` đúng HTTPS origin thực, không có đường dẫn hoặc dấu `/` cuối; chạy lại `up -d`. |
+| API báo origin chưa được phép | Bản đầy đủ phải gọi `/api/source` cùng website. Nếu chủ động dùng frontend khác origin, đặt `ALLOWED_ORIGINS` thành origin chính xác của frontend, rồi chạy lại `up -d`. |
 | Domain đổi nhưng graph nhập trước đó biến mất | Dữ liệu thuộc origin cũ; mở lại origin đó, xuất JSON và nhập ở domain mới. |
 | `/healthz` tốt nhưng đọc VBPL lỗi | Đọc thông báo nguồn; có thể VBPL từ chối, timeout hoặc URL chưa được hỗ trợ. Thử nguồn thật và đối chiếu transport trước khi kết luận. |
 | Phân tích được nhưng ghi là bản nguồn đã lưu | Ứng dụng đã dùng snapshot dự phòng; chưa xác nhận API lấy được bản mới. |

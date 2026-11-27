@@ -31,6 +31,14 @@ export function configuredOrigins(value) {
   }))];
 }
 
+function isHttpOrigin(value) {
+  try {
+    const parsed = new URL(value);
+    return ['http:', 'https:'].includes(parsed.protocol) && parsed.origin === value
+      && !parsed.username && !parsed.password;
+  } catch { return false; }
+}
+
 function settings(options) {
   const result = {};
   for (const [key, ceiling] of Object.entries(SOURCE_LIMITS)) {
@@ -181,16 +189,23 @@ async function acquire(request, target, options, limits) {
 export function createSourceHandler(options = {}) {
   if (!decoder) throw new Error('Thiếu bộ giải mã dist/vbpl.js.');
   const origins = new Set(configuredOrigins(options.allowedOrigins));
+  const allowBrowserSameOrigin = options.allowBrowserSameOrigin === true;
   const limits = settings(options);
   const dependencies = { fetchImpl: options.fetchImpl || fetch, now: options.now || (() => new Date()) };
   return async request => {
     const origin = request.headers.get('origin');
+    // Only the full UI enables this: browsers prevent JavaScript from forging Sec-* headers.
+    // No external domain or forwarded host needs to be trusted behind a TLS-terminating tunnel.
+    // This is a browser-origin check, not authentication; the read-only API also accepts clients without Origin.
+    const browserSameOrigin = allowBrowserSameOrigin && request.headers.get('Sec-Fetch-Site') === 'same-origin'
+      && isHttpOrigin(origin);
     const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff', Vary: 'Origin' });
+      'X-Content-Type-Options': 'nosniff', Vary: allowBrowserSameOrigin ? 'Origin, Sec-Fetch-Site' : 'Origin' });
+    // Same-origin responses need no CORS grant. Reflect only origins explicitly on the CORS allowlist.
     if (origin && origins.has(origin)) headers.set('Access-Control-Allow-Origin', origin);
     const respond = (body, status = 200) => new Response(body === null ? null : JSON.stringify(body), { status, headers });
     try {
-      if (origin && !origins.has(origin)) reject(403, 'ORIGIN_NOT_ALLOWED', 'Origin của giao diện chưa được phép sử dụng API này.');
+      if (origin && !origins.has(origin) && !browserSameOrigin) reject(403, 'ORIGIN_NOT_ALLOWED', 'Origin của giao diện chưa được phép sử dụng API này.');
       const endpoint = new URL(request.url);
       // Readiness only: do not fetch VBPL during a deployment healthcheck.
       if (endpoint.pathname === '/healthz') {
