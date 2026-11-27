@@ -1,0 +1,198 @@
+{
+  "schema_version": "1.0.0",
+  "scope": "Curated evidence subgraph: electronic transactions, data-law amendment, and one official consolidation. Not a complete legal catalogue or current-law determination.",
+  "researched_at": "2026-11-27",
+  "language": "vi",
+  "content_policy": "Provision summaries are short editorial paraphrases. Full original text is linked, not reproduced. No source bytes, checksum, or complete text were obtained locally.",
+  "temporal_model": {
+    "interval": "[valid_from, valid_to)",
+    "valid_to_null_means": "No later endpoint established by this curated evidence; does not establish continued legal force today.",
+    "known_change_date": "2025-07-01",
+    "observed_source_status_is_separate": true,
+    "historical_query_note": "Date filtering demonstrates the recorded commencement and amendment events only. Later amendments and exceptional applicability have not been exhaustively searched.",
+    "consolidation_note": "The authentication date of a consolidated document is not the effective date of a new law. Keep consolidation identity separate from the underlying Law and provision versions."
+  },
+  "sources": [
+    {
+      "id": "src-20-vbpl-pdf",
+      "publisher": "Cơ sở dữ liệu quốc gia về văn bản pháp luật",
+      "url": "https://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/165913/VanBanGoc_luat20-2023-qh15..pdf",
+      "kind": "official_pdf",
+      "access": "Search index confirmed document; direct open returned HTTP 403.",
+      "web_refs": ["turn424630174search1", "turn934020373view0"]
+    },
+    {
+      "id": "src-20-vbpl-fulltext",
+      "publisher": "Cơ sở dữ liệu quốc gia về văn bản pháp luật",
+      "url": "https://vbpl.moj.gov.vn/toaannhandantoicao/Pages/vbpq-toanvan.aspx?ItemID=165913&Keyword=20%2F2023%2FQH15%2C",
+      "kind": "official_fulltext_index",
+      "access": "Indexed fulltext and metadata, not a fresh complete response.",
+      "web_refs": ["turn918541810search2"]
+    },
+    {
+      "id": "src-20-gov-metadata",
+      "publisher": "Cổng Thông tin điện tử Chính phủ",
+      "url": "https://vanban.chinhphu.vn/?classid=1&docid=208421&pageid=27160",
+      "kind": "official_metadata",
+      "access": "Opened successfully.",
+      "web_refs": ["turn310047897view0"]
+    },
+    {
+      "id": "src-20-gov-pdf",
+      "publisher": "Cổng Thông tin điện tử Chính phủ / Công báo",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2023/8/luat20-2023-qh15..pdf",
+      "kind": "official_pdf",
+      "page_count": 30,
+      "access": "Opened and inspected through web retrieval; not downloaded locally.",
+      "web_refs": ["turn348896788view0", "turn160813096view0", "turn160813096view1", "turn160813096view2", "turn160813096view3"]
+    },
+    {
+      "id": "src-60-vbpl-metadata",
+      "publisher": "Cơ sở dữ liệu quốc gia về văn bản pháp luật",
+      "url": "https://vbpl.moj.gov.vn/TW/Pages/vbpq-thuoctinh.aspx?ItemID=174877&Keyword=",
+      "kind": "official_metadata",
+      "access": "Opened successfully; retrieval reported a cached crawl approximately five months old.",
+      "web_refs": ["turn454453196view1"]
+    },
+    {
+      "id": "src-60-vbpl-fulltext",
+      "publisher": "Cơ sở dữ liệu quốc gia về văn bản pháp luật",
+      "url": "https://vbpl.moj.gov.vn/cantho/Pages/vbpq-toanvan.aspx?ItemID=174877&Keyword=",
+      "kind": "official_fulltext_index",
+      "access": "Indexed Article 44(2), Article 45 and Article 46.",
+      "web_refs": ["turn918541810search3"]
+    },
+    {
+      "id": "src-60-gov-metadata",
+      "publisher": "Cổng Thông tin điện tử Chính phủ",
+      "url": "https://chinhphu.vn/?classid=1&docid=212488&pageid=27160&typegroupid=3",
+      "kind": "official_metadata",
+      "access": "Opened successfully.",
+      "web_refs": ["turn485228419view0"]
+    },
+    {
+      "id": "src-60-gov-pdf",
+      "publisher": "Cổng Thông tin điện tử Chính phủ / Công báo",
+      "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/01/luat60.pdf",
+      "kind": "official_pdf",
+      "page_count": 23,
+      "access": "Opened and inspected through web retrieval; not downloaded locally.",
+      "web_refs": ["turn132053719view3", "turn311896893view1"]
+    },
+    {
+      "id": "src-42-vbpl-metadata",
+      "publisher": "Cơ sở dữ liệu quốc gia về văn bản pháp luật",
+      "url": "https://vbpl.moj.gov.vn/bocongan/Pages/vbpq-thuoctinh-hopnhat.aspx?ItemID=179833&dvid=316",
+      "kind": "official_consolidation_metadata_index",
+      "access": "Search index exposed authentication details and the two consolidated laws; direct open returned HTTP 502.",
+      "web_refs": ["turn292136428search0"]
+    },
+    {
+      "id": "src-42-congbao-metadata",
+      "publisher": "Công báo điện tử Chính phủ",
+      "url": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-42-vbhn-vpqh-44500/55559.htm",
+      "kind": "official_consolidation_record",
+      "access": "Opened successfully; linked PDF download timed out.",
+      "web_refs": ["turn311896893view0", "turn310047897view1"],
+      "quality_issue": "The page displays 01/01/1900 in its effective-date field. Treat this as a placeholder-quality issue, not a legal commencement date."
+    }
+  ],
+  "documents": [
+    {
+      "id": "vn:law:20-2023-qh15",
+      "vbpl_item_id": "165913",
+      "number": "20/2023/QH15",
+      "title": "Luật Giao dịch điện tử",
+      "type": "Luật",
+      "level": "Trung ương",
+      "issuer": "Quốc hội",
+      "signed_by": "Vương Đình Huệ",
+      "issued_on": "2023-06-22",
+      "effective_from": "2024-07-01",
+      "effective_to": null,
+      "date_basis": "Điều 52 khoản 1",
+      "source_ids": ["src-20-vbpl-pdf", "src-20-vbpl-fulltext", "src-20-gov-metadata", "src-20-gov-pdf"],
+      "source_status_observation": {"value": "Còn hiệu lực", "source_id": "src-20-vbpl-fulltext", "basis": "Cached search index; not a current comprehensive status check."},
+      "recorded_change": "A specific point was amended and two provisions were repealed by 60/2024/QH15 from 2025-07-01.",
+      "current_status_verified": false
+    },
+    {
+      "id": "vn:law:60-2024-qh15",
+      "vbpl_item_id": "174877",
+      "number": "60/2024/QH15",
+      "title": "Luật Dữ liệu",
+      "type": "Luật",
+      "level": "Trung ương",
+      "issuer": "Quốc hội",
+      "signed_by": "Trần Thanh Mẫn",
+      "issued_on": "2024-11-30",
+      "effective_from": "2025-07-01",
+      "effective_to": null,
+      "date_basis": "Điều 45",
+      "source_ids": ["src-60-vbpl-metadata", "src-60-vbpl-fulltext", "src-60-gov-metadata", "src-60-gov-pdf"],
+      "source_status_observation": {"value": "Còn hiệu lực", "source_id": "src-60-vbpl-metadata", "basis": "Source response reported an approximately five-month-old crawl; not a current comprehensive status check."},
+      "current_status_verified": false
+    },
+    {
+      "id": "vn:consolidation:42-vbhn-vpqh-2025",
+      "vbpl_item_id": "179833",
+      "number": "42/VBHN-VPQH",
+      "title": "Luật Giao dịch điện tử",
+      "display_title": "Văn bản hợp nhất Luật Giao dịch điện tử",
+      "type": "Văn bản hợp nhất",
+      "level": "Trung ương",
+      "issuer": "Văn phòng Quốc hội",
+      "signed_by": "Lê Quang Tùng",
+      "authenticated_on": "2025-02-27",
+      "gazette_date": "2025-03-19",
+      "gazette_numbers": "561 + 562",
+      "effective_from": null,
+      "effective_to": null,
+      "source_ids": ["src-42-vbpl-metadata", "src-42-congbao-metadata"],
+      "consolidates": ["vn:law:20-2023-qh15", "vn:law:60-2024-qh15"],
+      "text_extraction_state": "Metadata and consolidation relation verified; no provision-level annotations transcribed from this consolidated PDF.",
+      "status_semantics": "Use a consolidation/publication category. Do not calculate an independent effective period from the authentication date.",
+      "current_status_verified": false
+    }
+  ],
+  "provisions": [
+    {"id":"vn:law:20-2023-qh15:art3","document_id":"vn:law:20-2023-qh15","parent_id":"vn:law:20-2023-qh15","kind":"article","locator":"Điều 3","label":"Giải thích từ ngữ","summary":"Các định nghĩa dùng trong luật.","source_id":"src-20-gov-pdf","pdf_pages":[1,2,3]},
+    {"id":"vn:law:20-2023-qh15:art3:cl8","document_id":"vn:law:20-2023-qh15","parent_id":"vn:law:20-2023-qh15:art3","kind":"clause","locator":"Khoản 8 Điều 3","label":"Khoản 8","summary":"Định nghĩa dữ liệu số.","valid_from":"2024-07-01","valid_to":"2025-07-01","end_reason":"repealed","source_id":"src-20-gov-pdf","pdf_pages":[2],"change_evidence_id":"ev-repeal-3-8"},
+    {"id":"vn:law:20-2023-qh15:art41","document_id":"vn:law:20-2023-qh15","parent_id":"vn:law:20-2023-qh15","kind":"article","locator":"Điều 41","label":"Tạo lập, thu thập dữ liệu","summary":"Quy định về dữ liệu trong cơ quan nhà nước.","valid_from":"2024-07-01","valid_to":"2025-07-01","end_reason":"repealed","source_id":"src-20-gov-pdf","pdf_pages":[21,22],"change_evidence_id":"ev-repeal-41"},
+    {"id":"vn:law:20-2023-qh15:art42","document_id":"vn:law:20-2023-qh15","parent_id":"vn:law:20-2023-qh15","kind":"article","locator":"Điều 42","label":"Kết nối, chia sẻ dữ liệu","summary":"Trách nhiệm và phương thức chia sẻ dữ liệu.","source_id":"src-20-gov-pdf","pdf_pages":[22,23]},
+    {"id":"vn:law:20-2023-qh15:art42:cl4","document_id":"vn:law:20-2023-qh15","parent_id":"vn:law:20-2023-qh15:art42","kind":"clause","locator":"Khoản 4 Điều 42","label":"Khoản 4","summary":"Thứ tự ưu tiên mô hình kết nối.","source_id":"src-20-gov-pdf","pdf_pages":[22,23]},
+    {"id":"vn:law:20-2023-qh15:art42:cl4:pta","document_id":"vn:law:20-2023-qh15","parent_id":"vn:law:20-2023-qh15:art42:cl4","kind":"point","locator":"Điểm a khoản 4 Điều 42","label":"Điểm a","summary":"Chia sẻ qua hệ thống trung gian.","source_id":"src-20-gov-pdf","pdf_pages":[23],"version_ids":["v-42-4-a-2024","v-42-4-a-2025"]},
+    {"id":"vn:law:20-2023-qh15:art52","document_id":"vn:law:20-2023-qh15","parent_id":"vn:law:20-2023-qh15","kind":"article","locator":"Điều 52","label":"Hiệu lực thi hành","summary":"Mốc áp dụng luật và xử lý luật cũ.","source_id":"src-20-gov-pdf","pdf_pages":[29]},
+    {"id":"vn:law:20-2023-qh15:art52:cl1","document_id":"vn:law:20-2023-qh15","parent_id":"vn:law:20-2023-qh15:art52","kind":"clause","locator":"Khoản 1 Điều 52","label":"Khoản 1","summary":"Luật bắt đầu có hiệu lực ngày 01/07/2024.","source_id":"src-20-gov-pdf","pdf_pages":[29]},
+    {"id":"vn:law:20-2023-qh15:art52:cl2","document_id":"vn:law:20-2023-qh15","parent_id":"vn:law:20-2023-qh15:art52","kind":"clause","locator":"Khoản 2 Điều 52","label":"Khoản 2","summary":"Luật 51/2005 hết hiệu lực, kèm ngoại lệ tại Điều 53.","source_id":"src-20-gov-pdf","pdf_pages":[29]},
+    {"id":"vn:law:20-2023-qh15:art53","document_id":"vn:law:20-2023-qh15","parent_id":"vn:law:20-2023-qh15","kind":"article","locator":"Điều 53","label":"Quy định chuyển tiếp","summary":"Một số giao dịch, chứng thư và hồ sơ được tiếp tục xử lý theo cơ chế chuyển tiếp.","source_id":"src-20-gov-pdf","pdf_pages":[29,30]},
+    {"id":"vn:law:60-2024-qh15:art44","document_id":"vn:law:60-2024-qh15","parent_id":"vn:law:60-2024-qh15","kind":"article","locator":"Điều 44","label":"Điều 44","summary":"Điều khoản điều chỉnh các luật liên quan.","source_id":"src-60-gov-pdf","pdf_pages":[22,23]},
+    {"id":"vn:law:60-2024-qh15:art44:cl2","document_id":"vn:law:60-2024-qh15","parent_id":"vn:law:60-2024-qh15:art44","kind":"clause","locator":"Khoản 2 Điều 44","label":"Khoản 2","summary":"Các thay đổi đối với Luật Giao dịch điện tử.","source_id":"src-60-gov-pdf","pdf_pages":[23]},
+    {"id":"vn:law:60-2024-qh15:art44:cl2:pta","document_id":"vn:law:60-2024-qh15","parent_id":"vn:law:60-2024-qh15:art44:cl2","kind":"point","locator":"Điểm a khoản 2 Điều 44","label":"Điểm a","summary":"Sửa điểm a khoản 4 Điều 42: thêm nền tảng của Trung tâm dữ liệu quốc gia.","source_id":"src-60-gov-pdf","pdf_pages":[23]},
+    {"id":"vn:law:60-2024-qh15:art44:cl2:ptb","document_id":"vn:law:60-2024-qh15","parent_id":"vn:law:60-2024-qh15:art44:cl2","kind":"point","locator":"Điểm b khoản 2 Điều 44","label":"Điểm b","summary":"Bãi bỏ khoản 8 Điều 3 và toàn bộ Điều 41 của Luật Giao dịch điện tử.","source_id":"src-60-gov-pdf","pdf_pages":[23]},
+    {"id":"vn:law:60-2024-qh15:art45","document_id":"vn:law:60-2024-qh15","parent_id":"vn:law:60-2024-qh15","kind":"article","locator":"Điều 45","label":"Hiệu lực thi hành","summary":"Luật Dữ liệu bắt đầu có hiệu lực ngày 01/07/2025.","source_id":"src-60-gov-pdf","pdf_pages":[23]}
+  ],
+  "versions": [
+    {"id":"v-42-4-a-2024","provision_id":"vn:law:20-2023-qh15:art42:cl4:pta","valid_from":"2024-07-01","valid_to":"2025-07-01","summary":"Nền tảng quốc gia và hạ tầng bộ, tỉnh.","content_kind":"editorial_summary","source_id":"src-20-gov-pdf","pdf_pages":[23]},
+    {"id":"v-42-4-a-2025","provision_id":"vn:law:20-2023-qh15:art42:cl4:pta","valid_from":"2025-07-01","valid_to":null,"summary":"Thêm nền tảng chia sẻ, điều phối dữ liệu của Trung tâm dữ liệu quốc gia; giữ các hệ thống đã nêu.","content_kind":"editorial_summary","source_id":"src-60-gov-pdf","pdf_pages":[23],"change_evidence_id":"ev-amend-42-4-a","later_changes_exhaustively_checked":false}
+  ],
+  "evidence": [
+    {"id":"ev-amend-42-4-a","source_id":"src-60-gov-pdf","locator":"Điểm a khoản 2 Điều 44; Điều 45","pdf_pages":[23],"subject":"vn:law:60-2024-qh15:art44:cl2:pta","predicate":"AMENDS","object":"vn:law:20-2023-qh15:art42:cl4:pta","effective_on":"2025-07-01","confidence":"verified_primary_text","basis":"Explicit amendment plus commencement article."},
+    {"id":"ev-repeal-3-8","source_id":"src-60-gov-pdf","locator":"Điểm b khoản 2 Điều 44; Điều 45","pdf_pages":[23],"subject":"vn:law:60-2024-qh15:art44:cl2:ptb","predicate":"REPEALS","object":"vn:law:20-2023-qh15:art3:cl8","effective_on":"2025-07-01","confidence":"verified_primary_text","basis":"Explicit repeal plus commencement article."},
+    {"id":"ev-repeal-41","source_id":"src-60-gov-pdf","locator":"Điểm b khoản 2 Điều 44; Điều 45","pdf_pages":[23],"subject":"vn:law:60-2024-qh15:art44:cl2:ptb","predicate":"REPEALS","object":"vn:law:20-2023-qh15:art41","effective_on":"2025-07-01","confidence":"verified_primary_text","basis":"Explicit repeal of the whole article, not just one clause."},
+    {"id":"ev-consolidates-base","source_id":"src-42-vbpl-metadata","locator":"Danh sách văn bản được hợp nhất","subject":"vn:consolidation:42-vbhn-vpqh-2025","predicate":"CONSOLIDATES","object":"vn:law:20-2023-qh15","asserted_on":"2025-02-27","confidence":"verified_official_indexed_metadata"},
+    {"id":"ev-consolidates-amendment","source_id":"src-42-vbpl-metadata","locator":"Danh sách văn bản sửa đổi, bổ sung được hợp nhất","subject":"vn:consolidation:42-vbhn-vpqh-2025","predicate":"INCORPORATES_AMENDMENT_FROM","object":"vn:law:60-2024-qh15","asserted_on":"2025-02-27","confidence":"verified_official_indexed_metadata","note":"The amendment commences later, on 2025-07-01. Authentication does not accelerate it."}
+  ],
+  "integration_notes": [
+    "Use hierarchy edges HAS_PART independently from AMENDS, REPEALS and CONSOLIDATES.",
+    "Use stable provision identity with separate versions, not a new article identity whenever its wording changes.",
+    "Display an explicit selected-provisions badge; this file contains 15 provision nodes, not complete laws.",
+    "Do not label the base law wholly repealed: the recorded 2025 change only affects the identified provisions.",
+    "Do not label a date-filter result as fully legally verified. Later legal events have not been exhaustively established.",
+    "The consolidated document can appear under a publication/consolidation branch and link to both laws; do not treat it as an independently effective normative law.",
+    "The 51/2005/QH11 reference is an external cited law outside the three-document MVP; retain the transition qualification if making a repeal edge later.",
+    "Do not use 01/01/1900 from the Công báo metadata as an effective date.",
+    "PDF page numbers are one-based physical PDF pages; append #page=N to official PDF links for direct review.",
+    "Short summaries are deliberately bounded; do not present them as original full article text."
+  ]
+}

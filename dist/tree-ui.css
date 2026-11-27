@@ -1,0 +1,51 @@
+.layout-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 31px;
+  border: 1px solid #e3dcec;
+  border-radius: 6px;
+  background: #faf8fd;
+  color: #73588f;
+  padding: 5px 10px;
+  font-size: .79rem;
+  font-weight: 550;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.layout-toggle svg { fill: none; stroke: currentColor; stroke-width: 1.35; flex: 0 0 auto; }
+.layout-toggle:hover { background: #f0eaf7; border-color: #cdbbdf; }
+.layout-toggle.is-active { background: #eee9fb; color: #614c93; border-color: #c7b9e5; }
+.tree-note {
+  position: absolute;
+  top: 25px;
+  right: 24px;
+  z-index: 1;
+  max-width: 320px;
+  color: #8b8795;
+  font-size: .72rem;
+  line-height: 1.6;
+  text-align: right;
+  background: #ffffffda;
+  pointer-events: none;
+}
+.graph-workspace:has(.inspector:not([hidden])) .tree-note { display: none; }
+@media (max-width: 1100px) {
+  .filter-group { gap: 15px; }
+  .tree-note { max-width: 240px; right: 18px; }
+}
+@media (max-width: 800px) {
+  .filterbar { flex-wrap: wrap; row-gap: 7px; }
+  .filter-context { margin-left: auto; }
+  .tree-note { max-width: 205px; font-size: .68rem; }
+  .graph-workspace:has(.inspector:not([hidden])) .tree-note { display: none; }
+}
+@media (max-width: 550px) {
+  .filter-group { gap: 12px; flex-wrap: wrap; }
+  .layout-toggle { min-height: 28px; padding: 4px 7px; font-size: .71rem; gap: 5px; }
+  .layout-toggle svg { width: 15px; height: 15px; }
+  .tree-note { top: 45px; left: 16px; right: auto; max-width: 260px; text-align: left; font-size: .65rem; }
+  .canvas-controls button { padding-left: 8px; padding-right: 8px; }
+  .graph-stage:has(#tree-canvas:not([hidden])) .canvas-footnote { bottom: 65px; left: 16px; right: auto; align-items: flex-start; }
+}
